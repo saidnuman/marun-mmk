@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <title>MMK — Yönlendiriliyor...</title>
+    <script>
+      // GitHub Pages SPA fallback: preserve query string (e.g. Supabase PKCE ?code=...) and redirect to base
+      (function () {
+        var l = window.location;
+        var pathSegments = l.pathname.split('/').filter(Boolean);
+        // For GitHub Pages project sites (/repo-name/...), keep the first segment as repo base
+        var base = pathSegments.length > 0 ? '/' + pathSegments[0] + '/' : '/';
+        var target = l.origin + base + l.search + l.hash;
+        l.replace(target);
+      })();
+    </script>
+  </head>
+  <body>
+    Yönlendiriliyor...
+  </body>
+</html>

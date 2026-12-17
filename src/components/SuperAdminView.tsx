@@ -1,0 +1,813 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CloudUpload,
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
+  FileText,
+  Pencil,
+  Plus,
+  Search,
+  Shield,
+  StickyNote,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import {
+  createMemberAdmin,
+  createTeam,
+  deleteMemberAdmin,
+  deleteTeam,
+  fetchAllMembersAdmin,
+  fetchAppSettings,
+  fetchChangeRequestsAdmin,
+  fetchClubNotes,
+  fetchSuperAdmins,
+  fetchTeams,
+  updateMemberAdmin,
+  updateTeam,
+} from '../lib/api';
+import {
+  downloadMissingIsgExcel,
+  downloadSummaryExcel,
+  downloadTeamDetailedExcel,
+} from '../lib/exportExcel';
+import {
+  downloadMissingIsgPdf,
+  downloadSummaryPdf,
+  downloadTeamDetailedPdf,
+} from '../lib/exportPdf';
+import { supabase } from '../lib/supabase';
+import { useToast } from '../contexts/ToastContext';
+import {
+  TEAM_STATUSES,
+  type ChangeRequest,
+  type ClubNote,
+  type Member,
+  type SuperAdmin,
+  type Team,
+  type TeamStatus,
+} from '../types/database';
+import { Navbar } from './Navbar';
+import { IsgBadge, RoleBadge, TeamStatusBadge } from './StatusBadge';
+import { TeamFormModal } from './TeamFormModal';
+import { MemberFormModal } from './MemberFormModal';
+import { NotificationsDrawer } from './NotificationsDrawer';
+import { ChangeRequestDiffModal } from './ChangeRequestDiffModal';
+import { DriveSyncModal } from './DriveSyncModal';
+import { ClubNotesTab } from './ClubNotesTab';
+import { AdminManagementTab } from './AdminManagementTab';
+
+type AdminTab = 'teams' | 'notes' | 'admins';
+
+export function SuperAdminView() {
+  const { showToast } = useToast();
+
+  const [activeTab, setActiveTab] = useState<AdminTab>('teams');
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [allMembers, setAllMembers] = useState<Member[]>([]);
+  const [clubNotes, setClubNotes] = useState<ClubNote[]>([]);
+  const [superAdmins, setSuperAdmins] = useState<SuperAdmin[]>([]);
+  const [settings, setSettings] = useState<Record<string, string>>({});
+  const [changeRequests, setChangeRequests] = useState<ChangeRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Filters & selection
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | TeamStatus>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [selectedTeamId, setSelectedTeamId] = useState<string>('');
+
+  // Modals & Drawers
+  const [teamModal, setTeamModal] = useState<null | { mode: 'create' } | { mode: 'edit'; team: Team }>(null);
+  const [memberModal, setMemberModal] = useState<
+    null | { mode: 'create'; teamId: string } | { mode: 'edit'; member: Member }
+  >(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [inspectingRequestId, setInspectingRequestId] = useState<string | null>(null);
+  const [driveModalOpen, setDriveModalOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+
+  const loadAllData = useCallback(async () => {
+    try {
+      const [teamList, memberList, noteList, adminList, appSettings, reqList] = await Promise.all([
+        fetchTeams(),
+        fetchAllMembersAdmin(),
+        fetchClubNotes(),
+        fetchSuperAdmins(),
+        fetchAppSettings(),
+        fetchChangeRequestsAdmin(),
+      ]);
+      setTeams(teamList);
+      setAllMembers(memberList);
+      setClubNotes(noteList);
+      setSuperAdmins(adminList);
+      setSettings(appSettings);
+      setChangeRequests(reqList);
+      setSelectedTeamId((prev) => {
+        if (prev && teamList.some((t) => t.id === prev)) return prev;
+        return teamList[0]?.id ?? '';
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Veriler yüklenemedi.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
+  const refreshRequestsOnly = useCallback(async () => {
+    try {
+      const reqList = await fetchChangeRequestsAdmin();
+      setChangeRequests(reqList);
+    } catch {
+      // silent refresh failure
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAllData();
+  }, [loadAllData]);
+
+  // Supabase Realtime subscription for instant notification badge updates
+  useEffect(() => {
+    const channel = supabase
+      .channel('admin-change-requests-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'change_requests' },
+        () => {
+          void refreshRequestsOnly();
+        },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'change_request_items' },
+        () => {
+          void refreshRequestsOnly();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [refreshRequestsOnly]);
+
+  // Close export dropdown on outside click
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onClick);
+    return () => document.removeEventListener('mousedown', onClick);
+  }, []);
+
+  const pendingRequests = useMemo(
+    () => changeRequests.filter((r) => r.resolved_at === null),
+    [changeRequests],
+  );
+
+  const pendingTeamIds = useMemo(
+    () => new Set(pendingRequests.map((r) => r.team_id)),
+    [pendingRequests],
+  );
+
+  const inspectingRequest = useMemo(
+    () => changeRequests.find((r) => r.id === inspectingRequestId) ?? null,
+    [changeRequests, inspectingRequestId],
+  );
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of teams) {
+      if (t.category?.trim()) set.add(t.category.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
+  }, [teams]);
+
+  const filteredTeams = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase('tr');
+    return teams.filter((team) => {
+      if (statusFilter !== 'ALL' && team.status !== statusFilter) return false;
+      if (categoryFilter !== 'ALL' && team.category.trim() !== categoryFilter) return false;
+      if (!q) return true;
+      if (team.name.toLocaleLowerCase('tr').includes(q)) return true;
+      if (team.category.toLocaleLowerCase('tr').includes(q)) return true;
+      const teamMembers = allMembers.filter((m) => m.team_id === team.id);
+      return teamMembers.some(
+        (m) =>
+          m.full_name.toLocaleLowerCase('tr').includes(q) ||
+          (m.email ?? '').toLocaleLowerCase('tr').includes(q),
+      );
+    });
+  }, [teams, allMembers, searchQuery, statusFilter, categoryFilter]);
+
+  const selectedTeam = useMemo(
+    () => teams.find((t) => t.id === selectedTeamId) ?? null,
+    [teams, selectedTeamId],
+  );
+
+  const selectedTeamMembers = useMemo(() => {
+    if (!selectedTeam) return [];
+    return allMembers
+      .filter((m) => m.team_id === selectedTeam.id)
+      .sort((a, b) => {
+        if (a.role === 'Takım Kaptanı' && b.role !== 'Takım Kaptanı') return -1;
+        if (a.role !== 'Takım Kaptanı' && b.role === 'Takım Kaptanı') return 1;
+        return a.full_name.localeCompare(b.full_name, 'tr');
+      });
+  }, [allMembers, selectedTeam]);
+
+  const selectedTeamCaptainCount = useMemo(
+    () => selectedTeamMembers.filter((m) => m.role === 'Takım Kaptanı').length,
+    [selectedTeamMembers],
+  );
+
+  const handleDeleteTeam = async (team: Team) => {
+    const confirmed = window.confirm(
+      `"${team.name}" takımını ve tüm üyelerini veritabanından silmek istediğinize emin misiniz?\n\nNot: Google Drive üzerindeki arşiv .xlsx dosyası kesinlikle silinmeyecektir.`,
+    );
+    if (!confirmed) return;
+    try {
+      await deleteTeam(team.id);
+      showToast(`"${team.name}" takımı silindi (Drive arşivi korundu).`, 'success');
+      await loadAllData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Takım silinemedi.', 'error');
+    }
+  };
+
+  const handleToggleIsg = async (member: Member) => {
+    try {
+      const next = !Boolean(member.isg_status);
+      await updateMemberAdmin(member.id, { isg_status: next });
+      setAllMembers((prev) =>
+        prev.map((m) => (m.id === member.id ? { ...m, isg_status: next } : m)),
+      );
+      showToast(`${member.full_name} İSG durumu güncellendi.`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'İSG durumu güncellenemedi.', 'error');
+    }
+  };
+
+  const handleDeleteMember = async (member: Member) => {
+    if (!window.confirm(`${member.full_name} üyesini takımdan silmek istediğinize emin misiniz?`)) return;
+    try {
+      await deleteMemberAdmin(member.id);
+      showToast('Üye silindi.', 'success');
+      await loadAllData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Üye silinemedi.', 'error');
+    }
+  };
+
+  const runExport = async (fn: () => Promise<void> | void, label: string) => {
+    setExportMenuOpen(false);
+    try {
+      await fn();
+      showToast(`${label} indirildi.`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Dışa aktarma başarısız.', 'error');
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <Navbar
+        pendingCount={pendingRequests.length}
+        onOpenNotifications={() => setDrawerOpen(true)}
+      />
+
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-5">
+        {/* Sekme Çubuğu */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+          <nav className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('teams')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'teams'
+                  ? 'bg-slate-900 text-white dark:bg-sky-600'
+                  : 'text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Users className="h-4 w-4" />
+              Takımlar & Üyeler ({teams.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('notes')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'notes'
+                  ? 'bg-slate-900 text-white dark:bg-sky-600'
+                  : 'text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <StickyNote className="h-4 w-4" />
+              Kulüp Notları ({clubNotes.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('admins')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'admins'
+                  ? 'bg-slate-900 text-white dark:bg-sky-600'
+                  : 'text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Shield className="h-4 w-4" />
+              Admin Yönetimi ({superAdmins.length})
+            </button>
+          </nav>
+
+          {activeTab === 'teams' && (
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Dışa Aktar Menüsü */}
+              <div className="relative" ref={exportMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setExportMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <Download className="h-4 w-4" />
+                  Dışa Aktar
+                </button>
+
+                {exportMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl z-30 dark:border-slate-700 dark:bg-slate-900">
+                    <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase text-slate-400">
+                      PDF Raporları (Türkçe Font)
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void runExport(() => downloadSummaryPdf(teams, allMembers), 'Tüm Takımlar Özet PDF')}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                      Tüm Takımlar Özet Raporu (PDF)
+                    </button>
+                    {selectedTeam && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runExport(
+                            () => downloadTeamDetailedPdf(teams, allMembers, selectedTeam),
+                            `${selectedTeam.name} Detaylı PDF`,
+                          )
+                        }
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <FileText className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                        Seçili Takım Üye & İSG ({selectedTeam.name}) (PDF)
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runExport(
+                          () => downloadTeamDetailedPdf(teams, allMembers),
+                          'Tüm Takımlar Sayfa Sayfa PDF',
+                        )
+                      }
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                      Tüm Takımlar Sayfa Sayfa Liste (PDF)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runExport(() => downloadMissingIsgPdf(teams, allMembers), 'İSG Eksik Üyeler PDF')
+                      }
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                      İSG Eksik Olan Üyeler Raporu (PDF)
+                    </button>
+
+                    <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+                    <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase text-slate-400">
+                      Excel (.xlsx) Çıktıları
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void runExport(() => downloadSummaryExcel(teams, allMembers), 'Tüm Takımlar Özet Excel')}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      Tüm Takımlar Özet Raporu (.xlsx)
+                    </button>
+                    {selectedTeam && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runExport(
+                            () => downloadTeamDetailedExcel(teams, allMembers, selectedTeam),
+                            `${selectedTeam.name} Detaylı Excel`,
+                          )
+                        }
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                        Seçili Takım Üye & İSG ({selectedTeam.name}) (.xlsx)
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runExport(
+                          () => downloadTeamDetailedExcel(teams, allMembers),
+                          'Tüm Takımlar Detaylı Excel',
+                        )
+                      }
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      Tüm Takımlar Detaylı Liste (.xlsx)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runExport(() => downloadMissingIsgExcel(teams, allMembers), 'İSG Eksik Üyeler Excel')
+                      }
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      İSG Eksik Olan Üyeler Raporu (.xlsx)
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setDriveModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60 cursor-pointer"
+              >
+                <CloudUpload className="h-4 w-4" />
+                Drive Güncelle
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTeamModal({ mode: 'create' })}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                Yeni Takım
+              </button>
+            </div>
+          )}
+        </div>
+
+        {loading ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+            Veriler yükleniyor...
+          </div>
+        ) : activeTab === 'notes' ? (
+          <ClubNotesTab notes={clubNotes} onRefresh={loadAllData} />
+        ) : activeTab === 'admins' ? (
+          <AdminManagementTab admins={superAdmins} onRefresh={loadAllData} />
+        ) : (
+          <div className="space-y-4">
+            {/* Arama & Filtre Çubuğu */}
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="sm:col-span-2 relative">
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Takım, kategori veya üye ara..."
+                  className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+              </div>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as 'ALL' | TeamStatus)}
+                aria-label="Durum Filtresi"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                <option value="ALL">Tüm Durumlar</option>
+                {TEAM_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                aria-label="Kategori Filtresi"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                <option value="ALL">Tüm Kategoriler</option>
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Ana Master-Detail Alanı */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Sol: Takım Listesi */}
+              <div className="lg:col-span-4 rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
+                <div className="border-b border-slate-200 px-4 py-3 text-xs font-semibold uppercase text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                  Takımlar ({filteredTeams.length})
+                </div>
+                {filteredTeams.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-500">Filtreye uygun takım bulunamadı.</div>
+                ) : (
+                  <ul className="divide-y divide-slate-200 dark:divide-slate-800 max-h-[65vh] overflow-y-auto">
+                    {filteredTeams.map((team) => {
+                      const tMembers = allMembers.filter((m) => m.team_id === team.id);
+                      const isgOk = tMembers.filter((m) => m.isg_status).length;
+                      const isSelected = team.id === selectedTeamId;
+                      const hasPending = pendingTeamIds.has(team.id);
+
+                      return (
+                        <li key={team.id}>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTeamId(team.id)}
+                            className={`w-full text-left px-4 py-3 transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-sky-50/80 border-l-4 border-sky-600 dark:bg-sky-950/40 dark:border-sky-400'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                                {team.name}
+                              </span>
+                              <TeamStatusBadge status={team.status} />
+                            </div>
+                            <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                              <span className="truncate">{team.category || 'Kategori belirtilmemiş'}</span>
+                              <span className="shrink-0">
+                                {tMembers.length} üye • İSG {isgOk}/{tMembers.length}
+                              </span>
+                            </div>
+                            {hasPending && (
+                              <span className="mt-1.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-900/60 dark:text-amber-300">
+                                Onay bekleyen talep var
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              {/* Sağ: Seçili Takım Detayı ve Üye CRUD */}
+              <div className="lg:col-span-8 space-y-4">
+                {selectedTeam ? (
+                  <>
+                    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2.5">
+                            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                              {selectedTeam.name}
+                            </h2>
+                            <TeamStatusBadge status={selectedTeam.status} />
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                            {selectedTeam.category || 'Kategori belirtilmemiş'}
+                            {selectedTeam.drive_file_name && ` • Drive: ${selectedTeam.drive_file_name}`}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setTeamModal({ mode: 'edit', team: selectedTeam })}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Düzenle
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteTeam(selectedTeam)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/50 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Sil
+                          </button>
+                        </div>
+                      </div>
+
+                      {selectedTeam.contact_note && (
+                        <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+                          <span className="font-semibold">İletişim / Durum Notu:</span> {selectedTeam.contact_note}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                          Üyeler ({selectedTeamMembers.length}) • Kaptan ({selectedTeamCaptainCount}/2)
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setMemberModal({ mode: 'create', teamId: selectedTeam.id })}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Üye Ekle
+                        </button>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
+                            <tr>
+                              <th className="px-4 py-3">Ad-Soyad</th>
+                              <th className="px-4 py-3">Görev</th>
+                              <th className="px-4 py-3">İletişim</th>
+                              <th className="px-4 py-3">Öğrenci / Bölüm</th>
+                              <th className="px-4 py-3">İSG Durumu</th>
+                              <th className="px-4 py-3 text-right">İşlem</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                            {selectedTeamMembers.map((m) => (
+                              <tr key={m.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                                <td className="px-4 py-3 font-medium text-slate-900 dark:text-white whitespace-nowrap">
+                                  {m.full_name}
+                                </td>
+                                <td className="px-4 py-3 whitespace-nowrap">
+                                  <RoleBadge role={m.role} />
+                                </td>
+                                <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                                  <div>{m.phone || '—'}</div>
+                                  <div className="text-slate-400">{m.email || '—'}</div>
+                                </td>
+                                <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                                  <div>{m.student_no || '—'}</div>
+                                  <div className="text-slate-400">{m.department || ''}</div>
+                                </td>
+                                <td className="px-4 py-3 whitespace-nowrap">
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleToggleIsg(m)}
+                                      title="İSG durumunu değiştir"
+                                      className="cursor-pointer"
+                                    >
+                                      <IsgBadge status={m.isg_status} />
+                                    </button>
+                                    {m.isg_form_link && (
+                                      <a
+                                        href={m.isg_form_link}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex items-center gap-0.5 text-xs text-sky-600 hover:underline dark:text-sky-400"
+                                      >
+                                        Form <ExternalLink className="h-3 w-3" />
+                                      </a>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setMemberModal({ mode: 'edit', member: m })}
+                                      className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white"
+                                      title="Düzenle"
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteMember(m)}
+                                      className="rounded p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                                      title="Sil"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                            {selectedTeamMembers.length === 0 && (
+                              <tr>
+                                <td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-500">
+                                  Bu takımda henüz üye yok.
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+                    Detaylarını görmek için soldan bir takım seçin veya yeni takım oluşturun.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Modals & Drawers */}
+      {teamModal?.mode === 'create' && (
+        <TeamFormModal
+          title="Yeni Takım Oluştur"
+          onClose={() => setTeamModal(null)}
+          onSave={async (vals) => {
+            const created = await createTeam(vals);
+            showToast(`"${created.name}" takımı oluşturuldu.`, 'success');
+            await loadAllData();
+            setSelectedTeamId(created.id);
+          }}
+        />
+      )}
+
+      {teamModal?.mode === 'edit' && (
+        <TeamFormModal
+          title="Takım Bilgilerini Düzenle"
+          initial={teamModal.team}
+          onClose={() => setTeamModal(null)}
+          onSave={async (vals) => {
+            await updateTeam(teamModal.team.id, vals);
+            showToast('Takım güncellendi.', 'success');
+            await loadAllData();
+          }}
+        />
+      )}
+
+      {memberModal?.mode === 'create' && (
+        <MemberFormModal
+          title="Yeni Üye Ekle"
+          canEditIsg={true}
+          existingCaptainCountExcludingSelf={selectedTeamCaptainCount}
+          onClose={() => setMemberModal(null)}
+          onSave={async (vals) => {
+            await createMemberAdmin({
+              team_id: memberModal.teamId,
+              ...vals,
+            });
+            showToast('Üye eklendi.', 'success');
+            await loadAllData();
+          }}
+        />
+      )}
+
+      {memberModal?.mode === 'edit' && (
+        <MemberFormModal
+          title="Üye Bilgilerini Düzenle"
+          initial={memberModal.member}
+          canEditIsg={true}
+          existingCaptainCountExcludingSelf={
+            selectedTeamCaptainCount - (memberModal.member.role === 'Takım Kaptanı' ? 1 : 0)
+          }
+          onClose={() => setMemberModal(null)}
+          onSave={async (vals) => {
+            await updateMemberAdmin(memberModal.member.id, vals);
+            showToast('Üye güncellendi.', 'success');
+            await loadAllData();
+          }}
+        />
+      )}
+
+      <NotificationsDrawer
+        open={drawerOpen}
+        requests={changeRequests}
+        onClose={() => setDrawerOpen(false)}
+        onInspect={(req) => setInspectingRequestId(req.id)}
+      />
+
+      {inspectingRequest && (
+        <ChangeRequestDiffModal
+          request={inspectingRequest}
+          onClose={() => setInspectingRequestId(null)}
+          onResolved={loadAllData}
+        />
+      )}
+
+      {driveModalOpen && (
+        <DriveSyncModal
+          teams={teams}
+          allMembers={allMembers}
+          initialFolderId={settings.drive_folder_id || ''}
+          initialMasterFileId={settings.master_excel_drive_file_id || ''}
+          onClose={() => setDriveModalOpen(false)}
+          onSyncComplete={loadAllData}
+        />
+      )}
+    </div>
+  );
+}

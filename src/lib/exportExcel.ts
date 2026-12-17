@@ -1,0 +1,204 @@
+import * as XLSX from 'xlsx';
+import type { Member, Team } from '../types/database';
+
+export interface TeamSummaryRow {
+  team: Team;
+  captains: string;
+  contactPhone: string;
+  memberCount: number;
+  isgCompleted: number;
+  isgRate: string;
+}
+
+export function computeTeamSummaryRows(teams: Team[], allMembers: Member[]): TeamSummaryRow[] {
+  return teams.map((team) => {
+    const teamMembers = allMembers.filter((m) => m.team_id === team.id);
+    const captainList = teamMembers.filter((m) => m.role === 'Takım Kaptanı');
+    const captains = captainList.map((c) => c.full_name).join(', ') || '—';
+    const contactPhone =
+      captainList.find((c) => c.phone)?.phone ||
+      team.contact_note ||
+      '—';
+    const memberCount = teamMembers.length;
+    const isgCompleted = teamMembers.filter((m) => m.isg_status === true).length;
+    const isgRate =
+      memberCount > 0 ? `%${Math.round((isgCompleted / memberCount) * 100)} (${isgCompleted}/${memberCount})` : '%0 (0/0)';
+
+    return {
+      team,
+      captains,
+      contactPhone,
+      memberCount,
+      isgCompleted,
+      isgRate,
+    };
+  });
+}
+
+function sanitizeSheetName(name: string, used: Set<string>): string {
+  const cleaned = name.replace(/[\\/?*[\]:]/g, '').trim().slice(0, 28) || 'Takim';
+  let candidate = cleaned;
+  let i = 2;
+  while (used.has(candidate)) {
+    candidate = `${cleaned.slice(0, 25)}_${i}`;
+    i += 1;
+  }
+  used.add(candidate);
+  return candidate;
+}
+
+function membersToSheetRows(members: Member[]) {
+  return members.map((m, idx) => ({
+    '#': idx + 1,
+    'Ad-Soyad': m.full_name,
+    Görev: m.role,
+    Telefon: m.phone || '',
+    'E-posta': m.email || '',
+    'Öğrenci No': m.student_no || '',
+    Bölüm: m.department || '',
+    'İSG Durumu': m.isg_status ? 'Evet' : 'Hayır',
+    'İSG Form Linki': m.isg_form_link || '',
+  }));
+}
+
+export function buildSummaryWorkbook(teams: Team[], allMembers: Member[]): XLSX.WorkBook {
+  const rows = computeTeamSummaryRows(teams, allMembers).map((r, idx) => ({
+    '#': idx + 1,
+    Takım: r.team.name,
+    Kategori: r.team.category || '',
+    'Kaptan(lar)': r.captains,
+    'İrtibat No': r.contactPhone,
+    'Üye Sayısı': r.memberCount,
+    'İSG Tamamlanma Oranı': r.isgRate,
+    Durum: r.team.status,
+    'İletişim / Durum Notu': r.team.contact_note || '',
+  }));
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 4 },
+    { wch: 24 },
+    { wch: 20 },
+    { wch: 26 },
+    { wch: 18 },
+    { wch: 12 },
+    { wch: 22 },
+    { wch: 12 },
+    { wch: 30 },
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, 'Tüm Takımlar');
+  return wb;
+}
+
+export function buildSingleTeamWorkbook(team: Team, teamMembers: Member[]): XLSX.WorkBook {
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(membersToSheetRows(teamMembers));
+  ws['!cols'] = [
+    { wch: 4 },
+    { wch: 24 },
+    { wch: 22 },
+    { wch: 16 },
+    { wch: 28 },
+    { wch: 14 },
+    { wch: 26 },
+    { wch: 12 },
+    { wch: 34 },
+  ];
+  const used = new Set<string>();
+  XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName(team.name, used));
+  return wb;
+}
+
+export function buildAllTeamsDetailedWorkbook(teams: Team[], allMembers: Member[]): XLSX.WorkBook {
+  const wb = XLSX.utils.book_new();
+  const used = new Set<string>();
+  for (const team of teams) {
+    const teamMembers = allMembers.filter((m) => m.team_id === team.id);
+    const ws = XLSX.utils.json_to_sheet(membersToSheetRows(teamMembers));
+    ws['!cols'] = [
+      { wch: 4 },
+      { wch: 24 },
+      { wch: 22 },
+      { wch: 16 },
+      { wch: 28 },
+      { wch: 14 },
+      { wch: 26 },
+      { wch: 12 },
+      { wch: 34 },
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName(team.name, used));
+  }
+  if (teams.length === 0) {
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([]), 'Bos');
+  }
+  return wb;
+}
+
+export function buildMissingIsgWorkbook(teams: Team[], allMembers: Member[]): XLSX.WorkBook {
+  const teamNameMap = new Map(teams.map((t) => [t.id, t.name]));
+  const missing = allMembers
+    .filter((m) => !m.isg_status)
+    .sort((a, b) => {
+      const ta = teamNameMap.get(a.team_id) || '';
+      const tb = teamNameMap.get(b.team_id) || '';
+      return ta.localeCompare(tb, 'tr') || a.full_name.localeCompare(b.full_name, 'tr');
+    });
+
+  const rows = missing.map((m, idx) => ({
+    '#': idx + 1,
+    Takım: teamNameMap.get(m.team_id) || '—',
+    'Ad-Soyad': m.full_name,
+    Görev: m.role,
+    Telefon: m.phone || '',
+    'E-posta': m.email || '',
+    'Öğrenci No': m.student_no || '',
+    Bölüm: m.department || '',
+    'İSG Durumu': 'Hayır',
+  }));
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 4 },
+    { wch: 22 },
+    { wch: 24 },
+    { wch: 22 },
+    { wch: 16 },
+    { wch: 28 },
+    { wch: 14 },
+    { wch: 26 },
+    { wch: 12 },
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, 'İSG Eksik Üyeler');
+  return wb;
+}
+
+export function workbookToXlsxBlob(wb: XLSX.WorkBook): Blob {
+  const arrayBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  return new Blob([arrayBuffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+}
+
+export function downloadSummaryExcel(teams: Team[], allMembers: Member[]) {
+  const wb = buildSummaryWorkbook(teams, allMembers);
+  XLSX.writeFile(wb, 'MMK_Tum_Takimlar_Ozet.xlsx');
+}
+
+export function downloadTeamDetailedExcel(teams: Team[], allMembers: Member[], selectedTeam?: Team) {
+  if (selectedTeam) {
+    const teamMembers = allMembers.filter((m) => m.team_id === selectedTeam.id);
+    const wb = buildSingleTeamWorkbook(selectedTeam, teamMembers);
+    const safeName = selectedTeam.name.replace(/[^\p{L}\p{N}_-]+/gu, '_');
+    XLSX.writeFile(wb, `MMK_${safeName}_Uyeler_ISG.xlsx`);
+    return;
+  }
+  const wb = buildAllTeamsDetailedWorkbook(teams, allMembers);
+  XLSX.writeFile(wb, 'MMK_Tum_Takimlar_Detayli_Uyeler.xlsx');
+}
+
+export function downloadMissingIsgExcel(teams: Team[], allMembers: Member[]) {
+  const wb = buildMissingIsgWorkbook(teams, allMembers);
+  XLSX.writeFile(wb, 'MMK_ISG_Eksik_Uyeler.xlsx');
+}

@@ -1,0 +1,29 @@
+# Bağımlılıklar ve derleme çıktıları
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Ortam değişkenleri (Gizli anahtarlar)
+.env
+.env.*
+!.env.example
+
+# Loglar
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Editör ve işletim sistemi dosyaları
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+seed.sql
+
