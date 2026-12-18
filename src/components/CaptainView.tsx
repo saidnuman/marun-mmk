@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  PREVIEW_SIMULATED_TOAST,
   fetchTeamMembersSafe,
   fetchTeamOpenRequest,
   fetchTeams,
@@ -43,7 +44,7 @@ interface DraftMemberCreate extends MemberFormValues {
 type CaptainTab = 'team' | 'messages';
 
 export function CaptainView() {
-  const { profile } = useAuth();
+  const { profile, isPreviewMode, previewData } = useAuth();
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<CaptainTab>('team');
@@ -83,11 +84,21 @@ export function CaptainView() {
   const refreshUnreadCounts = useCallback(async () => {
     try {
       const counts = await fetchUnreadMessageCounts('captain');
-      setUnreadCounts(counts);
+      if (isPreviewMode) {
+        const filtered: Record<string, number> = {};
+        for (const [tid, count] of Object.entries(counts)) {
+          if (captainTeamIds.has(tid)) {
+            filtered[tid] = count;
+          }
+        }
+        setUnreadCounts(filtered);
+      } else {
+        setUnreadCounts(counts);
+      }
     } catch {
       // silent
     }
-  }, []);
+  }, [isPreviewMode, captainTeamIds]);
 
   const totalUnreadMessages = useMemo(
     () => Object.values(unreadCounts).reduce((sum, n) => sum + n, 0),
@@ -95,14 +106,14 @@ export function CaptainView() {
   );
 
   const loadTeams = useCallback(async () => {
-    const allAccessible = await fetchTeams();
+    const allAccessible = isPreviewMode && previewData ? previewData.teams : await fetchTeams();
     const captainTeams = allAccessible.filter((t) => captainTeamIds.has(t.id));
     setTeams(captainTeams);
     setSelectedTeamId((prev) => {
       if (prev && captainTeams.some((t) => t.id === prev)) return prev;
       return captainTeams[0]?.id ?? '';
     });
-  }, [captainTeamIds]);
+  }, [captainTeamIds, isPreviewMode, previewData]);
 
   const resetDraftFromTeam = useCallback((team: Team | undefined) => {
     setDraftStatus(team?.status ?? 'Aktif');
@@ -120,21 +131,36 @@ export function CaptainView() {
       }
       setLoading(true);
       try {
-        const [memberList, pendingReq] = await Promise.all([
-          fetchTeamMembersSafe(teamId),
-          fetchTeamOpenRequest(teamId),
-        ]);
-        setMembers(memberList);
-        setOpenRequest(pendingReq);
-        resetDraftFromTeam(teamObj);
-        setError(null);
+        if (isPreviewMode && previewData) {
+          const teamMembers = previewData.members
+            .filter((m) => m.team_id === teamId)
+            .sort((a, b) => {
+              if (a.role === 'Takım Kaptanı' && b.role !== 'Takım Kaptanı') return -1;
+              if (a.role !== 'Takım Kaptanı' && b.role === 'Takım Kaptanı') return 1;
+              return a.full_name.localeCompare(b.full_name, 'tr');
+            });
+          const pendingReq = await fetchTeamOpenRequest(teamId);
+          setMembers(teamMembers);
+          setOpenRequest(pendingReq);
+          resetDraftFromTeam(teamObj);
+          setError(null);
+        } else {
+          const [memberList, pendingReq] = await Promise.all([
+            fetchTeamMembersSafe(teamId),
+            fetchTeamOpenRequest(teamId),
+          ]);
+          setMembers(memberList);
+          setOpenRequest(pendingReq);
+          resetDraftFromTeam(teamObj);
+          setError(null);
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Takım verileri yüklenemedi.');
       } finally {
         setLoading(false);
       }
     },
-    [resetDraftFromTeam],
+    [resetDraftFromTeam, isPreviewMode, previewData],
   );
 
   useEffect(() => {
@@ -158,7 +184,7 @@ export function CaptainView() {
 
   // Realtime listener: change_requests + team_messages unread badge
   useEffect(() => {
-    if (!selectedTeamId) return;
+    if (!selectedTeamId || isPreviewMode) return;
     const channel = supabase
       .channel(`captain-realtime-${selectedTeamId}`)
       .on(
@@ -225,6 +251,13 @@ export function CaptainView() {
 
   const handleSubmitForApproval = async () => {
     if (!currentTeam || isLocked || totalDraftChanges === 0) return;
+
+    if (isPreviewMode) {
+      setSubmitModalOpen(false);
+      setSubmissionNote('');
+      showToast(PREVIEW_SIMULATED_TOAST, 'info');
+      return;
+    }
 
     const payloadItems: DraftChangePayloadItem[] = [];
 

@@ -7,9 +7,10 @@ import { ConfigErrorScreen, LoginScreen, UnauthorizedScreen } from './components
 import { SuperAdminView } from './components/SuperAdminView';
 import { CaptainView } from './components/CaptainView';
 import { MemberView } from './components/MemberView';
+import { PreviewFloatingBadge } from './components/PreviewModeUI';
 
 function AppContent() {
-  const { session, profile, loading } = useAuth();
+  const { session, profile, previewTarget, loading } = useAuth();
 
   if (!isSupabaseConfigured) {
     return <ConfigErrorScreen />;
@@ -39,10 +40,20 @@ function AppContent() {
   }
 
   if (profile.role === 'captain') {
-    return <CaptainView />;
+    return (
+      <>
+        <CaptainView key={previewTarget?.key ?? 'real-captain'} />
+        <PreviewFloatingBadge />
+      </>
+    );
   }
 
-  return <MemberView />;
+  return (
+    <>
+      <MemberView key={previewTarget?.key ?? 'real-member'} />
+      <PreviewFloatingBadge />
+    </>
+  );
 }
 
 export function App() {

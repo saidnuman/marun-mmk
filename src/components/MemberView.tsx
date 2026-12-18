@@ -1,19 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, Lock, Users } from 'lucide-react';
 import { fetchTeamMembersSafe, fetchTeams } from '../lib/api';
+import { useAuth } from '../contexts/AuthContext';
 import type { Member, Team } from '../types/database';
 import { Navbar } from './Navbar';
 import { IsgBadge, RoleBadge, TeamStatusBadge } from './StatusBadge';
 import { AdminContactFooter } from './AdminContactFooter';
 
 export function MemberView() {
+  const { profile, isPreviewMode, previewTarget, previewData } = useAuth();
   const [teams, setTeams] = useState<Team[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<string>('');
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const memberTeamIds = useMemo(() => new Set(profile?.member_team_ids ?? []), [profile]);
+
   useEffect(() => {
+    if (isPreviewMode && previewData) {
+      const myTeams = previewData.teams.filter((t) => memberTeamIds.has(t.id));
+      setTeams(myTeams);
+      if (myTeams.length > 0) {
+        setSelectedTeamId((prev) => (prev && myTeams.some((t) => t.id === prev) ? prev : myTeams[0].id));
+      } else {
+        setSelectedTeamId('');
+        setLoading(false);
+      }
+      return;
+    }
+
     let active = true;
     fetchTeams()
       .then((list) => {
@@ -33,10 +49,49 @@ export function MemberView() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isPreviewMode, previewData, memberTeamIds]);
 
   useEffect(() => {
     if (!selectedTeamId) return;
+
+    if (isPreviewMode && previewTarget && previewData) {
+      const targetEmail = previewTarget.email.trim().toLowerCase();
+      const targetIds = new Set(previewTarget.memberIds);
+
+      const simulatedMembers = previewData.members
+        .filter((m) => m.team_id === selectedTeamId)
+        .sort((a, b) => {
+          if (a.role === 'Takım Kaptanı' && b.role !== 'Takım Kaptanı') return -1;
+          if (a.role !== 'Takım Kaptanı' && b.role === 'Takım Kaptanı') return 1;
+          return a.full_name.localeCompare(b.full_name, 'tr');
+        })
+        .map<Member>((m) => {
+          const isSelf =
+            targetIds.has(m.id) ||
+            (targetEmail !== '' && (m.email ?? '').trim().toLowerCase() === targetEmail);
+          return {
+            id: m.id,
+            team_id: m.team_id,
+            full_name: m.full_name,
+            role: m.role,
+            email: m.email,
+            phone: isSelf ? m.phone : null,
+            student_no: isSelf ? m.student_no : null,
+            department: isSelf ? m.department : null,
+            isg_status: isSelf ? m.isg_status : null,
+            isg_form_link: isSelf ? m.isg_form_link : null,
+            is_self: isSelf,
+            created_at: m.created_at,
+            updated_at: m.updated_at,
+          };
+        });
+
+      setMembers(simulatedMembers);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
     let active = true;
     setLoading(true);
     fetchTeamMembersSafe(selectedTeamId)
@@ -55,7 +110,7 @@ export function MemberView() {
     return () => {
       active = false;
     };
-  }, [selectedTeamId]);
+  }, [selectedTeamId, isPreviewMode, previewTarget, previewData]);
 
   const currentTeam = teams.find((t) => t.id === selectedTeamId);
 

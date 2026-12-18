@@ -14,6 +14,26 @@ import type {
   TeamStatus,
 } from '../types/database';
 
+export const PREVIEW_SIMULATED_TOAST =
+  'Önizleme modundasınız: Bu işlem simüle edildi, veritabanına kaydedilmedi.';
+
+let previewModeActive = false;
+let cachedSuperAdminContacts: SuperAdminContact[] | null = null;
+
+export function setPreviewModeGuard(active: boolean): void {
+  previewModeActive = active;
+}
+
+export function isPreviewModeActive(): boolean {
+  return previewModeActive;
+}
+
+function assertNotPreviewMode(): void {
+  if (previewModeActive) {
+    throw new Error(PREVIEW_SIMULATED_TOAST);
+  }
+}
+
 export async function getMyAccessProfile(): Promise<AccessProfile> {
   const { data, error } = await supabase.rpc('get_my_access_profile');
   if (error) throw new Error(error.message);
@@ -21,9 +41,17 @@ export async function getMyAccessProfile(): Promise<AccessProfile> {
 }
 
 export async function fetchSuperAdminContacts(): Promise<SuperAdminContact[]> {
+  if (cachedSuperAdminContacts) {
+    return cachedSuperAdminContacts;
+  }
+  if (previewModeActive) {
+    return [];
+  }
   const { data, error } = await supabase.rpc('get_super_admin_contacts');
   if (error) throw new Error(error.message);
-  return (data ?? []) as SuperAdminContact[];
+  const contacts = (data ?? []) as SuperAdminContact[];
+  cachedSuperAdminContacts = contacts;
+  return contacts;
 }
 
 export async function fetchTeams(): Promise<Team[]> {
@@ -69,6 +97,7 @@ export async function createTeam(input: {
   status: TeamStatus;
   contact_note?: string | null;
 }): Promise<Team> {
+  assertNotPreviewMode();
   const { data, error } = await supabase
     .from('teams')
     .insert({
@@ -87,6 +116,7 @@ export async function updateTeam(
   teamId: string,
   input: Partial<Pick<Team, 'name' | 'category' | 'status' | 'contact_note' | 'drive_file_id' | 'drive_file_name'>>,
 ): Promise<Team> {
+  assertNotPreviewMode();
   const { data, error } = await supabase
     .from('teams')
     .update(input)
@@ -98,6 +128,7 @@ export async function updateTeam(
 }
 
 export async function deleteTeam(teamId: string): Promise<void> {
+  assertNotPreviewMode();
   const { error } = await supabase.from('teams').delete().eq('id', teamId);
   if (error) throw new Error(error.message);
 }
@@ -114,6 +145,7 @@ export async function createMemberAdmin(input: {
   isg_form_link?: string | null;
   tc_no?: string | null;
 }): Promise<Member> {
+  assertNotPreviewMode();
   const { data, error } = await supabase
     .from('members')
     .insert({
@@ -161,6 +193,7 @@ export async function updateMemberAdmin(
     tc_no: string | null;
   }>,
 ): Promise<Member> {
+  assertNotPreviewMode();
   const { tc_no, ...memberFields } = input;
   const payload = { ...memberFields };
   if (typeof payload.email === 'string') {
@@ -199,6 +232,7 @@ export async function updateMemberAdmin(
 }
 
 export async function deleteMemberAdmin(memberId: string): Promise<void> {
+  assertNotPreviewMode();
   const { error } = await supabase.rpc('archive_and_delete_member', {
     p_member_id: memberId,
   });
@@ -245,6 +279,7 @@ export async function fetchTeamMessages(
 }
 
 export async function sendTeamMessage(teamId: string, content: string): Promise<TeamMessage> {
+  assertNotPreviewMode();
   const { data, error } = await supabase.rpc('send_team_message', {
     p_team_id: teamId,
     p_content: content,
@@ -254,6 +289,7 @@ export async function sendTeamMessage(teamId: string, content: string): Promise<
 }
 
 export async function markTeamMessagesRead(teamId: string): Promise<number> {
+  if (previewModeActive) return 0;
   const { data, error } = await supabase.rpc('mark_team_messages_read', {
     p_team_id: teamId,
   });
@@ -291,6 +327,7 @@ export async function fetchClubNotes(): Promise<ClubNote[]> {
 }
 
 export async function createClubNote(title: string, content: string): Promise<ClubNote> {
+  assertNotPreviewMode();
   const { data, error } = await supabase
     .from('club_notes')
     .insert({ title: title.trim(), content })
@@ -301,6 +338,7 @@ export async function createClubNote(title: string, content: string): Promise<Cl
 }
 
 export async function updateClubNote(id: string, title: string, content: string): Promise<ClubNote> {
+  assertNotPreviewMode();
   const { data, error } = await supabase
     .from('club_notes')
     .update({ title: title.trim(), content })
@@ -312,6 +350,7 @@ export async function updateClubNote(id: string, title: string, content: string)
 }
 
 export async function deleteClubNote(id: string): Promise<void> {
+  assertNotPreviewMode();
   const { error } = await supabase.from('club_notes').delete().eq('id', id);
   if (error) throw new Error(error.message);
 }
@@ -327,6 +366,7 @@ export async function fetchSuperAdmins(): Promise<SuperAdmin[]> {
 }
 
 export async function addSuperAdmin(fullName: string, email: string): Promise<SuperAdmin> {
+  assertNotPreviewMode();
   const { data, error } = await supabase
     .from('super_admins')
     .insert({
@@ -340,6 +380,7 @@ export async function addSuperAdmin(fullName: string, email: string): Promise<Su
 }
 
 export async function deleteSuperAdmin(id: string): Promise<void> {
+  assertNotPreviewMode();
   const { error } = await supabase.from('super_admins').delete().eq('id', id);
   if (error) throw new Error(error.message);
 }
@@ -356,6 +397,7 @@ export async function fetchAppSettings(): Promise<Record<string, string>> {
 }
 
 export async function saveAppSetting(key: string, value: string): Promise<void> {
+  assertNotPreviewMode();
   const { error } = await supabase
     .from('app_settings')
     .upsert({ key, value: value.trim() }, { onConflict: 'key' });
@@ -388,6 +430,7 @@ export async function submitTeamChangeRequest(
   items: DraftChangePayloadItem[],
   submissionNote?: string | null,
 ): Promise<{ request_id: string; primary_super_admin_name: string }> {
+  assertNotPreviewMode();
   const { data, error } = await supabase.rpc('submit_team_change_request', {
     p_team_id: teamId,
     p_items: items,
@@ -408,6 +451,7 @@ export async function approveChangeRequestItems(
   rejected_count: number;
   closed: boolean;
 }> {
+  assertNotPreviewMode();
   const { data, error } = await supabase.rpc('approve_change_request_items', {
     p_request_id: requestId,
     p_decisions: decisions,

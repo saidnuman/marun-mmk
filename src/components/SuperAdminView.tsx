@@ -69,6 +69,7 @@ import { FormerMembersTab } from './FormerMembersTab';
 import { MessagesTab } from './MessagesTab';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { AdminContactFooter } from './AdminContactFooter';
+import { PreviewPickerModal } from './PreviewModeUI';
 
 type AdminTab = 'overview' | 'teams' | 'former_members' | 'messages' | 'notes' | 'admins';
 
@@ -103,6 +104,7 @@ export function SuperAdminView() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [inspectingRequestId, setInspectingRequestId] = useState<string | null>(null);
   const [driveModalOpen, setDriveModalOpen] = useState(false);
+  const [previewPickerOpen, setPreviewPickerOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
@@ -333,6 +335,7 @@ export function SuperAdminView() {
       <Navbar
         pendingCount={pendingRequests.length}
         onOpenNotifications={() => setDrawerOpen(true)}
+        onOpenPreviewPicker={() => setPreviewPickerOpen(true)}
       />
 
       <main className="flex-1 w-full mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-5">
@@ -927,6 +930,14 @@ export function SuperAdminView() {
           initialFormerMembersFileId={settings.former_members_excel_drive_file_id || ''}
           onClose={() => setDriveModalOpen(false)}
           onSyncComplete={loadAllData}
+        />
+      )}
+
+      {previewPickerOpen && (
+        <PreviewPickerModal
+          teams={teams}
+          allMembers={allMembers}
+          onClose={() => setPreviewPickerOpen(false)}
         />
       )}
     </div>

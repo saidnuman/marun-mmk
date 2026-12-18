@@ -1,4 +1,4 @@
-import { Bell, LogOut, Moon, Sun, Shield } from 'lucide-react';
+import { Bell, Eye, LogOut, Moon, Sun, Shield } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import type { Team } from '../types/database';
@@ -6,6 +6,7 @@ import type { Team } from '../types/database';
 interface NavbarProps {
   pendingCount?: number;
   onOpenNotifications?: () => void;
+  onOpenPreviewPicker?: () => void;
   teamsForSwitcher?: Team[];
   selectedTeamId?: string;
   onSelectTeam?: (teamId: string) => void;
@@ -14,11 +15,12 @@ interface NavbarProps {
 export function Navbar({
   pendingCount = 0,
   onOpenNotifications,
+  onOpenPreviewPicker,
   teamsForSwitcher,
   selectedTeamId,
   onSelectTeam,
 }: NavbarProps) {
-  const { profile, signOut } = useAuth();
+  const { profile, realProfile, isPreviewMode, signOut } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
   const roleLabel =
@@ -67,6 +69,18 @@ export function Navbar({
                 </option>
               ))}
             </select>
+          )}
+
+          {realProfile?.role === 'super_admin' && !isPreviewMode && onOpenPreviewPicker && (
+            <button
+              type="button"
+              onClick={onOpenPreviewPicker}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+              title="Bir üyenin gözünden paneli önizle"
+            >
+              <Eye className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              <span className="hidden sm:inline">Gözüyle Gör</span>
+            </button>
           )}
 
           {profile?.role === 'super_admin' && onOpenNotifications && (

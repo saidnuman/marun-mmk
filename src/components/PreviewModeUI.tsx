@@ -1,0 +1,284 @@
+import { useMemo, useState } from 'react';
+import { Eye, LogOut, Search, Shield, User, X } from 'lucide-react';
+import { useAuth, type PreviewTarget } from '../contexts/AuthContext';
+import type { Member, Team } from '../types/database';
+
+interface PreviewPickerModalProps {
+  teams: Team[];
+  allMembers: Member[];
+  onClose: () => void;
+}
+
+/**
+ * Veritabanındaki üyeleri gerçek oturum çözümleme kurallarına göre (e-posta bazlı tekilleştirerek,
+ * e-postası olmayanları satır bazlı koruyarak) önizleme hedeflerine dönüştürür.
+ */
+function buildPreviewTargets(teams: Team[], allMembers: Member[]): PreviewTarget[] {
+  const teamMap = new Map<string, Team>();
+  for (const t of teams) {
+    teamMap.set(t.id, t);
+  }
+
+  // Group by normalized email when present; otherwise by member.id
+  const groups = new Map<string, Member[]>();
+  for (const m of allMembers) {
+    const normEmail = (m.email ?? '').trim().toLowerCase();
+    const key = normEmail ? `email:${normEmail}` : `id:${m.id}`;
+    const list = groups.get(key) ?? [];
+    list.push(m);
+    groups.set(key, list);
+  }
+
+  const targets: PreviewTarget[] = [];
+
+  for (const [key, rows] of groups.entries()) {
+    const captainRows = rows.filter((r) => r.role === 'Takım Kaptanı');
+    const isCaptain = captainRows.length > 0;
+
+    const primaryRow = isCaptain ? captainRows[0] : rows[0];
+    const normEmail = (primaryRow.email ?? '').trim().toLowerCase();
+
+    const captainTeamIds = Array.from(new Set(captainRows.map((r) => r.team_id)));
+    const memberTeamIds = isCaptain
+      ? captainTeamIds
+      : Array.from(new Set(rows.map((r) => r.team_id)));
+
+    const relevantTeamIds = isCaptain ? captainTeamIds : memberTeamIds;
+    const teamNames = relevantTeamIds
+      .map((tid) => teamMap.get(tid)?.name)
+      .filter((name): name is string => Boolean(name));
+
+    let roleDetailLabel = 'Takım Kaptanı';
+    let roleBadgeLabel = 'Takım Kaptanı';
+
+    if (!isCaptain) {
+      const uniqueRoles = Array.from(new Set(rows.map((r) => r.role)));
+      const nonGenericRoles = uniqueRoles.filter((r) => r !== 'Üye');
+      if (nonGenericRoles.length > 0) {
+        roleDetailLabel = `Üye / ${nonGenericRoles.join(', ')}`;
+        roleBadgeLabel = nonGenericRoles.length === 1 ? nonGenericRoles[0] : 'Üye';
+      } else {
+        roleDetailLabel = 'Üye';
+        roleBadgeLabel = 'Üye';
+      }
+    }
+
+    targets.push({
+      key,
+      fullName: primaryRow.full_name,
+      email: normEmail,
+      memberIds: rows.map((r) => r.id),
+      effectiveRole: isCaptain ? 'captain' : 'member',
+      roleBadgeLabel,
+      roleDetailLabel,
+      teamNames,
+      captainTeamIds,
+      memberTeamIds,
+    });
+  }
+
+  // Captains first, then alphabetically by full name (Turkish locale)
+  return targets.sort((a, b) => {
+    if (a.effectiveRole !== b.effectiveRole) {
+      return a.effectiveRole === 'captain' ? -1 : 1;
+    }
+    return a.fullName.localeCompare(b.fullName, 'tr');
+  });
+}
+
+export function PreviewPickerModal({ teams, allMembers, onClose }: PreviewPickerModalProps) {
+  const { realProfile, startPreview } = useAuth();
+  const [query, setQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'all' | 'captain' | 'member'>('all');
+
+  const targets = useMemo(() => buildPreviewTargets(teams, allMembers), [teams, allMembers]);
+
+  const filteredTargets = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase('tr');
+    return targets.filter((t) => {
+      if (roleFilter !== 'all' && t.effectiveRole !== roleFilter) return false;
+      if (!q) return true;
+      return (
+        t.fullName.toLocaleLowerCase('tr').includes(q) ||
+        t.email.toLocaleLowerCase('tr').includes(q) ||
+        t.teamNames.some((name) => name.toLocaleLowerCase('tr').includes(q)) ||
+        t.roleDetailLabel.toLocaleLowerCase('tr').includes(q)
+      );
+    });
+  }, [targets, query, roleFilter]);
+
+  // Security guard: never render for non-super-admins
+  if (realProfile?.role !== 'super_admin') return null;
+
+  const handleSelect = (target: PreviewTarget) => {
+    startPreview(target, { teams, members: allMembers });
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 overflow-hidden flex flex-col max-h-[82vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-950/70 dark:text-sky-400">
+              <Eye className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Gözüyle Gör (Önizleme)</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Gerçek oturumunuz kapanmadan bir üyenin arayüzünü birebir test edin.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Kapat"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="border-b border-slate-200 p-4 space-y-3 dark:border-slate-800">
+          <div className="relative">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Ad-soyad, takım, görev veya e-posta ara..."
+              className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {(
+              [
+                { id: 'all', label: `Tümü (${targets.length})` },
+                {
+                  id: 'captain',
+                  label: `Kaptanlar (${targets.filter((t) => t.effectiveRole === 'captain').length})`,
+                },
+                {
+                  id: 'member',
+                  label: `Üyeler (${targets.filter((t) => t.effectiveRole === 'member').length})`,
+                },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setRoleFilter(f.id)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                  roleFilter === f.id
+                    ? 'bg-slate-900 text-white dark:bg-sky-600'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
+          {filteredTargets.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              Aramanızla eşleşen kayıtlı üye bulunamadı.
+            </div>
+          ) : (
+            filteredTargets.map((target) => (
+              <button
+                key={target.key}
+                type="button"
+                onClick={() => handleSelect(target)}
+                className="w-full flex items-center justify-between gap-3 px-5 py-3 text-left hover:bg-sky-50/70 dark:hover:bg-sky-950/30 transition-colors cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                      {target.fullName}
+                    </span>
+                    <span
+                      className={`shrink-0 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                        target.effectiveRole === 'captain'
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300'
+                          : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {target.effectiveRole === 'captain' ? (
+                        <Shield className="h-2.5 w-2.5" />
+                      ) : (
+                        <User className="h-2.5 w-2.5" />
+                      )}
+                      {target.roleDetailLabel}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {target.teamNames.length > 0 ? target.teamNames.join(', ') : 'Takım bilgisi yok'}
+                    {target.email ? ` • ${target.email}` : ''}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                  Önizle
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+
+        <div className="border-t border-slate-200 bg-slate-50 px-5 py-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400">
+          Önizleme modunda tüm formlar ve butonlar test edilebilir; veritabanına hiçbir yazma yapılmaz.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PreviewFloatingBadge() {
+  const { isPreviewMode, previewTarget, exitPreview } = useAuth();
+
+  if (!isPreviewMode || !previewTarget) return null;
+
+  return (
+    <div
+      role="region"
+      aria-label="Önizleme Modu Bilgisi"
+      className="fixed bottom-4 left-4 z-40 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-amber-300/90 bg-white/95 p-3.5 shadow-xl backdrop-blur dark:border-amber-700/70 dark:bg-slate-900/95"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300">
+            <Eye className="h-3.5 w-3.5" />
+          </span>
+          <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+            Önizleme: {previewTarget.fullName} ({previewTarget.roleBadgeLabel})
+          </p>
+        </div>
+      </div>
+
+      <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+        Bu bölüm sadece test amaçlıdır; diğer rollerle empati sağlar, hiçbir değişiklik veritabanına kaydedilmez.
+      </p>
+
+      <div className="mt-2.5 flex justify-end">
+        <button
+          type="button"
+          onClick={exitPreview}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors cursor-pointer"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          Önizlemeden Çık
+        </button>
+      </div>
+    </div>
+  );
+}

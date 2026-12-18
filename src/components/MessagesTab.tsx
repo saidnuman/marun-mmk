@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronUp, MessageSquare, Search, Send } from 'lucide-react';
-import { fetchTeamMessages, markTeamMessagesRead, sendTeamMessage } from '../lib/api';
+import {
+  PREVIEW_SIMULATED_TOAST,
+  fetchTeamMessages,
+  markTeamMessagesRead,
+  sendTeamMessage,
+} from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -24,7 +29,7 @@ export function MessagesTab({
   onUnreadChange,
   initialTeamId,
 }: MessagesTabProps) {
-  const { profile } = useAuth();
+  const { profile, isPreviewMode } = useAuth();
   const { showToast } = useToast();
 
   const [selectedTeamId, setSelectedTeamId] = useState<string>(initialTeamId || teams[0]?.id || '');
@@ -91,9 +96,11 @@ export function MessagesTab({
         setHasMore(res.hasMore);
         scrollToBottom();
 
-        const marked = await markTeamMessagesRead(teamId);
-        if (marked > 0) {
-          await onUnreadChange();
+        if (!isPreviewMode) {
+          const marked = await markTeamMessagesRead(teamId);
+          if (marked > 0) {
+            await onUnreadChange();
+          }
         }
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Mesajlar yüklenemedi.', 'error');
@@ -101,7 +108,7 @@ export function MessagesTab({
         setLoading(false);
       }
     },
-    [onUnreadChange, scrollToBottom, showToast],
+    [isPreviewMode, onUnreadChange, scrollToBottom, showToast],
   );
 
   useEffect(() => {
@@ -112,7 +119,7 @@ export function MessagesTab({
 
   // Realtime subscription for incoming messages in the currently open team channel
   useEffect(() => {
-    if (!selectedTeamId) return;
+    if (!selectedTeamId || isPreviewMode) return;
 
     const channel = supabase
       .channel(`team-chat-${selectedTeamId}`)
@@ -182,6 +189,12 @@ export function MessagesTab({
     if (!selectedTeamId || !content || sending) return;
     if (content.length > MAX_LENGTH) {
       showToast(`Mesaj en fazla ${MAX_LENGTH} karakter olabilir.`, 'error');
+      return;
+    }
+
+    if (isPreviewMode) {
+      setDraft('');
+      showToast(PREVIEW_SIMULATED_TOAST, 'info');
       return;
     }
 
