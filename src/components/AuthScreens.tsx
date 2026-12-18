@@ -89,11 +89,10 @@ export function LoginScreen() {
             </div>
           )}
 
-          <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-3 text-left dark:border-slate-800 dark:bg-slate-950/60">
-            <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
-            <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-              Verileriniz uçtan uca koruma altındadır. Kişisel bilgileriniz tamamen gizlidir; sistemde yalnızca yetkili
-              olduğunuz alanlar görüntülenir ve bilgileriniz üçüncü taraflarla paylaşılmaz.
+          <div className="mt-5 flex items-center justify-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2.5 text-center dark:border-slate-800 dark:bg-slate-950/60">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <p className="text-[11px] leading-normal text-slate-600 dark:text-slate-400">
+              Verileriniz uçtan uca koruma altındadır.
             </p>
           </div>
 
