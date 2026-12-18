@@ -30,26 +30,28 @@ export function Navbar({
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-sky-400 font-bold text-xs tracking-tight dark:bg-sky-500/15 dark:text-sky-400 dark:ring-1 dark:ring-sky-500/30">
-            MMK
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="truncate text-sm font-bold text-slate-900 dark:text-white">
-                MMK Yönetim Paneli
-              </span>
-              <span className="hidden sm:inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                <Shield className="h-3 w-3 text-sky-600 dark:text-sky-400" />
-                {roleLabel}
-              </span>
-            </div>
-            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-              {profile?.full_name || profile?.email}
-            </p>
-          </div>
+  <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+    <div className="flex items-center gap-3 min-w-0">
+      <img
+        src={`${import.meta.env.BASE_URL}logo.png`}
+        alt="MMK Logo"
+        className="h-9 w-9 shrink-0 rounded-lg object-contain"
+      />
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="truncate text-sm font-bold text-slate-900 dark:text-white">
+            MMK Yönetim Paneli
+          </span>
+          <span className="hidden sm:inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+            <Shield className="h-3 w-3 text-sky-600 dark:text-sky-400" />
+            {roleLabel}
+          </span>
         </div>
+        <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+          {profile?.full_name || profile?.email}
+        </p>
+      </div>
+    </div>
 
         <div className="flex items-center gap-2">
           {teamsForSwitcher && teamsForSwitcher.length > 1 && onSelectTeam && (
