@@ -3,13 +3,15 @@ import { CloudUpload, CheckCircle2, PlusCircle, AlertCircle, X, Folder } from 'l
 import { saveAppSetting } from '../lib/api';
 import { syncAllToGoogleDrive, type DriveSyncLogItem } from '../lib/googleDrive';
 import { useToast } from '../contexts/ToastContext';
-import type { Member, Team } from '../types/database';
+import type { FormerMember, Member, Team } from '../types/database';
 
 interface DriveSyncModalProps {
   teams: Team[];
   allMembers: Member[];
+  formerMembers: FormerMember[];
   initialFolderId: string;
   initialMasterFileId: string;
+  initialFormerMembersFileId: string;
   onClose: () => void;
   onSyncComplete: () => Promise<void>;
 }
@@ -17,8 +19,10 @@ interface DriveSyncModalProps {
 export function DriveSyncModal({
   teams,
   allMembers,
+  formerMembers,
   initialFolderId,
   initialMasterFileId,
+  initialFormerMembersFileId,
   onClose,
   onSyncComplete,
 }: DriveSyncModalProps) {
@@ -54,8 +58,10 @@ export function DriveSyncModal({
       const result = await syncAllToGoogleDrive({
         teams,
         allMembers,
+        formerMembers,
         driveFolderId: folderId.trim(),
         masterExcelDriveFileId: initialMasterFileId,
+        formerMembersExcelDriveFileId: initialFormerMembersFileId,
         onProgress: (item) => {
           setLogs((prev) => [...prev, item]);
         },
@@ -105,8 +111,9 @@ export function DriveSyncModal({
               istenir.
             </p>
             <p>
-              • <code className="font-semibold">MMK_TAKIMLAR.xlsx</code> ve mevcut takım dosyaları yerinde güncellenir;
-              yeni takımlar tarih-saat damgalı benzersiz adla oluşturulur.
+              • <code className="font-semibold">MMK_TAKIMLAR.xlsx</code>, mevcut takım dosyaları ve{' '}
+              <code className="font-semibold">eski_üyeler.xlsx</code> yerinde güncellenir; yeni dosyalar otomatik
+              oluşturulur.
             </p>
             <p>• Panelden silinen takımların Drive üzerindeki arşiv dosyaları kesinlikle silinmez.</p>
           </div>
@@ -147,7 +154,7 @@ export function DriveSyncModal({
           {logs.length > 0 && (
             <div className="space-y-1.5">
               <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                İlerleme Özeti ({logs.length} / {teams.length + 1})
+                İlerleme Özeti ({logs.length} / {teams.length + 2})
               </div>
               <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-200 dark:border-slate-800 dark:divide-slate-800">
                 {logs.map((l, idx) => (
@@ -206,7 +213,7 @@ export function DriveSyncModal({
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
           >
             <CloudUpload className="h-4 w-4" />
-            {syncing ? 'Drive Güncelleniyor...' : `Drive'ı Güncelle (${teams.length + 1} Dosya)`}
+            {syncing ? 'Drive Güncelleniyor...' : `Drive'ı Güncelle (${teams.length + 2} Dosya)`}
           </button>
         </div>
       </div>

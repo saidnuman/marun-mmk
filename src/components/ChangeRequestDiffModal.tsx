@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, CheckCheck, X, XCircle, ArrowRight } from 'lucide-react';
+import { Check, CheckCheck, X, XCircle, ArrowRight, MessageSquareText } from 'lucide-react';
 import { approveChangeRequestItems } from '../lib/api';
 import { useToast } from '../contexts/ToastContext';
 import type { ChangeRequest, ChangeRequestItem } from '../types/database';
@@ -133,6 +133,16 @@ export function ChangeRequestDiffModal({ request, onClose, onResolved }: ChangeR
         )}
 
         <div className="overflow-y-auto p-5 space-y-3">
+          {request.submission_note && (
+            <div className="rounded-lg border border-sky-200 bg-sky-50/80 px-4 py-3 text-xs text-sky-900 dark:border-sky-800/80 dark:bg-sky-950/40 dark:text-sky-200">
+              <div className="flex items-center gap-1.5 font-semibold text-sky-800 dark:text-sky-300 mb-1">
+                <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
+                Kaptan Açıklama Notu
+              </div>
+              <p className="whitespace-pre-wrap leading-relaxed">{request.submission_note}</p>
+            </div>
+          )}
+
           {error && (
             <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
               {error}

@@ -13,11 +13,18 @@ BEGIN
       'Takım Kaptanı',
       'Kaptan Yardımcısı',
       'Üye',
-      'Sponsorluk Başkanı',
       'Mekanik Birim Başkanı',
       'Elektronik Birim Başkanı',
       'Yazılım Birim Başkanı',
-      'Bilgisayar Birim Başkanı'
+      'Bilgisayar Birim Başkanı',
+      'Analiz Birim Başkanı',
+      'Sponsorluk Başkanı',
+      'Mekanik Birimi',
+      'Elektronik Birimi',
+      'Yazılım Birimi',
+      'Bilgisayar Birimi',
+      'Analiz Birimi',
+      'Sponsorluk Birimi'
     );
   END IF;
 END
@@ -64,6 +71,13 @@ CREATE TABLE IF NOT EXISTS public.members (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- 2.3.1 Üye Gizli Bilgileri (T.C. Kimlik No — Yalnızca Süper Admin)
+CREATE TABLE IF NOT EXISTS public.member_private_info (
+  member_id uuid PRIMARY KEY REFERENCES public.members(id) ON DELETE CASCADE,
+  tc_no text CHECK (tc_no IS NULL OR tc_no ~ '^[0-9]{11}$'),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- 2.4 Kulüp Genel Notları (Sadece Süper Admin)
 CREATE TABLE IF NOT EXISTS public.club_notes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -85,6 +99,7 @@ CREATE TABLE IF NOT EXISTS public.change_requests (
   team_id uuid NOT NULL REFERENCES public.teams(id) ON DELETE CASCADE,
   submitted_by_email text NOT NULL,
   submitted_by_name text NOT NULL,
+  submission_note text CHECK (submission_note IS NULL OR char_length(submission_note) <= 500),
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'partially_resolved', 'approved', 'rejected')),
   created_at timestamptz NOT NULL DEFAULT now(),
   resolved_at timestamptz,
@@ -104,6 +119,39 @@ CREATE TABLE IF NOT EXISTS public.change_request_items (
   resolved_at timestamptz
 );
 
+-- 2.8 Süper Admin <-> Takım Kaptanları Mini Sohbet
+CREATE TABLE IF NOT EXISTS public.team_messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id uuid NOT NULL REFERENCES public.teams(id) ON DELETE CASCADE,
+  sender_email text NOT NULL,
+  sender_name text NOT NULL,
+  sender_role text NOT NULL CHECK (sender_role IN ('super_admin', 'captain')),
+  content text NOT NULL CHECK (char_length(trim(content)) > 0 AND char_length(content) <= 1000),
+  read_by_admin boolean NOT NULL DEFAULT false,
+  read_by_captain boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 2.9 Silinen Üyeler Arşivi (Yalnızca Süper Admin)
+CREATE TABLE IF NOT EXISTS public.former_members (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  full_name text NOT NULL,
+  tc_no text,
+  role text NOT NULL,
+  phone text,
+  email text,
+  student_no text,
+  department text,
+  isg_status boolean NOT NULL DEFAULT false,
+  isg_form_link text,
+  team_id uuid REFERENCES public.teams(id) ON DELETE SET NULL,
+  team_name text NOT NULL,
+  team_category text NOT NULL DEFAULT '',
+  joined_at timestamptz NOT NULL,
+  left_at timestamptz NOT NULL DEFAULT now(),
+  removed_by_email text NOT NULL
+);
+
 -- ============================================================================
 -- 3. İNDEKSLER
 -- ============================================================================
@@ -115,6 +163,11 @@ CREATE INDEX IF NOT EXISTS idx_members_team_role ON public.members (team_id, rol
 CREATE INDEX IF NOT EXISTS idx_change_requests_team_id ON public.change_requests (team_id);
 CREATE INDEX IF NOT EXISTS idx_change_requests_status ON public.change_requests (status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_change_request_items_request_id ON public.change_request_items (request_id);
+CREATE INDEX IF NOT EXISTS idx_team_messages_team_created ON public.team_messages (team_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_team_messages_unread_admin ON public.team_messages (team_id) WHERE read_by_admin = false;
+CREATE INDEX IF NOT EXISTS idx_team_messages_unread_captain ON public.team_messages (team_id) WHERE read_by_captain = false;
+CREATE INDEX IF NOT EXISTS idx_former_members_left_at ON public.former_members (left_at DESC);
+CREATE INDEX IF NOT EXISTS idx_former_members_team_id ON public.former_members (team_id);
 
 -- Bekleyen Talep Kilidi (Çakışma Önleme): Bir takım için aynı anda yalnızca 1 açık talep olabilir
 CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_change_request_per_team
@@ -144,6 +197,11 @@ CREATE TRIGGER trg_teams_updated_at
 DROP TRIGGER IF EXISTS trg_members_updated_at ON public.members;
 CREATE TRIGGER trg_members_updated_at
   BEFORE UPDATE ON public.members
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_member_private_info_updated_at ON public.member_private_info;
+CREATE TRIGGER trg_member_private_info_updated_at
+  BEFORE UPDATE ON public.member_private_info
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 DROP TRIGGER IF EXISTS trg_club_notes_updated_at ON public.club_notes;
@@ -311,10 +369,13 @@ $$;
 ALTER TABLE public.super_admins ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.member_private_info ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.club_notes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.change_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.change_request_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.team_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.former_members ENABLE ROW LEVEL SECURITY;
 
 -- 6.1 super_admins: Sadece Süper Adminler okuyabilir, ekleyebilir ve (kendisi hariç) silebilir
 DROP POLICY IF EXISTS "super_admins_select" ON public.super_admins;
@@ -439,6 +500,29 @@ CREATE POLICY "change_request_items_select" ON public.change_request_items
 
 DROP POLICY IF EXISTS "change_request_items_admin_modify" ON public.change_request_items;
 CREATE POLICY "change_request_items_admin_modify" ON public.change_request_items
+  FOR ALL TO authenticated
+  USING (public.is_super_admin())
+  WITH CHECK (public.is_super_admin());
+
+-- 6.8 member_private_info: Sadece Süper Admin (T.C. Kimlik No gizliliği)
+DROP POLICY IF EXISTS "member_private_info_admin_all" ON public.member_private_info;
+CREATE POLICY "member_private_info_admin_all" ON public.member_private_info
+  FOR ALL TO authenticated
+  USING (public.is_super_admin())
+  WITH CHECK (public.is_super_admin());
+
+-- 6.9 team_messages: Yalnızca Süper Admin ve ilgili Takım Kaptanı
+DROP POLICY IF EXISTS "team_messages_select" ON public.team_messages;
+CREATE POLICY "team_messages_select" ON public.team_messages
+  FOR SELECT TO authenticated
+  USING (
+    public.is_super_admin()
+    OR public.is_captain_of_team(team_id)
+  );
+
+-- 6.10 former_members: Sadece Süper Admin
+DROP POLICY IF EXISTS "former_members_admin_all" ON public.former_members;
+CREATE POLICY "former_members_admin_all" ON public.former_members
   FOR ALL TO authenticated
   USING (public.is_super_admin())
   WITH CHECK (public.is_super_admin());
@@ -617,12 +701,191 @@ BEGIN
 END;
 $$;
 
+-- 7.2.1 Tüm oturum açmış kullanıcılar için Süper Admin iletişim bilgisi
+CREATE OR REPLACE FUNCTION public.get_super_admin_contacts()
+RETURNS TABLE (
+  full_name text,
+  email text
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF public.current_user_email() = '' THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT sa.full_name, sa.email
+  FROM public.super_admins sa
+  ORDER BY sa.created_at ASC;
+END;
+$$;
+
+-- 7.2.2 Atomik Üye Arşivleme ve Silme (Sadece Süper Admin)
+CREATE OR REPLACE FUNCTION public.archive_and_delete_member(p_member_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_admin_email text;
+  v_member public.members%ROWTYPE;
+  v_tc_no text;
+  v_team_name text;
+  v_team_category text;
+  v_former_id uuid;
+BEGIN
+  IF NOT public.is_super_admin() THEN
+    RAISE EXCEPTION 'Bu işlem yalnızca Süper Admin tarafından yapılabilir.';
+  END IF;
+
+  v_admin_email := public.current_user_email();
+
+  SELECT * INTO v_member
+  FROM public.members
+  WHERE id = p_member_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Silinecek üye bulunamadı.';
+  END IF;
+
+  SELECT mpi.tc_no INTO v_tc_no
+  FROM public.member_private_info mpi
+  WHERE mpi.member_id = v_member.id;
+
+  SELECT t.name, coalesce(t.category, '')
+  INTO v_team_name, v_team_category
+  FROM public.teams t
+  WHERE t.id = v_member.team_id;
+
+  INSERT INTO public.former_members (
+    full_name, tc_no, role, phone, email, student_no, department,
+    isg_status, isg_form_link, team_id, team_name, team_category,
+    joined_at, left_at, removed_by_email
+  ) VALUES (
+    v_member.full_name, v_tc_no, v_member.role::text, v_member.phone,
+    v_member.email, v_member.student_no, v_member.department,
+    v_member.isg_status, v_member.isg_form_link, v_member.team_id,
+    coalesce(v_team_name, 'Bilinmeyen Takım'), coalesce(v_team_category, ''),
+    v_member.created_at, now(), v_admin_email
+  )
+  RETURNING id INTO v_former_id;
+
+  DELETE FROM public.members WHERE id = v_member.id;
+
+  RETURN jsonb_build_object(
+    'archived_member_id', p_member_id,
+    'former_member_id', v_former_id
+  );
+END;
+$$;
+
+-- 7.2.3 Mini Sohbet: Mesaj Gönderme ve Okundu İşaretleme
+CREATE OR REPLACE FUNCTION public.send_team_message(
+  p_team_id uuid,
+  p_content text
+)
+RETURNS public.team_messages
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_email text;
+  v_content text;
+  v_sender_name text;
+  v_sender_role text;
+  v_read_admin boolean;
+  v_read_captain boolean;
+  v_msg public.team_messages;
+BEGIN
+  v_email := public.current_user_email();
+  IF v_email = '' THEN
+    RAISE EXCEPTION 'Oturum doğrulanamadı.';
+  END IF;
+
+  v_content := trim(coalesce(p_content, ''));
+  IF char_length(v_content) = 0 THEN
+    RAISE EXCEPTION 'Mesaj içeriği boş olamaz.';
+  END IF;
+  IF char_length(v_content) > 1000 THEN
+    RAISE EXCEPTION 'Mesaj en fazla 1000 karakter olabilir.';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM public.teams WHERE id = p_team_id) THEN
+    RAISE EXCEPTION 'Takım bulunamadı.';
+  END IF;
+
+  IF public.is_super_admin() THEN
+    v_sender_role := 'super_admin';
+    SELECT full_name INTO v_sender_name
+    FROM public.super_admins
+    WHERE lower(email) = v_email
+    LIMIT 1;
+    v_read_admin := true;
+    v_read_captain := false;
+  ELSIF public.is_captain_of_team(p_team_id) THEN
+    v_sender_role := 'captain';
+    SELECT full_name INTO v_sender_name
+    FROM public.members
+    WHERE team_id = p_team_id AND lower(email) = v_email AND role = 'Takım Kaptanı'
+    LIMIT 1;
+    v_read_admin := false;
+    v_read_captain := true;
+  ELSE
+    RAISE EXCEPTION 'Bu takımın mesajlaşma kanalına erişim yetkiniz yok.';
+  END IF;
+
+  INSERT INTO public.team_messages (
+    team_id, sender_email, sender_name, sender_role, content, read_by_admin, read_by_captain
+  ) VALUES (
+    p_team_id, v_email, coalesce(v_sender_name, v_email), v_sender_role, v_content, v_read_admin, v_read_captain
+  )
+  RETURNING * INTO v_msg;
+
+  RETURN v_msg;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.mark_team_messages_read(p_team_id uuid)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_updated integer := 0;
+BEGIN
+  IF public.is_super_admin() THEN
+    UPDATE public.team_messages
+    SET read_by_admin = true
+    WHERE team_id = p_team_id AND read_by_admin = false;
+    GET DIAGNOSTICS v_updated = ROW_COUNT;
+    RETURN v_updated;
+  ELSIF public.is_captain_of_team(p_team_id) THEN
+    UPDATE public.team_messages
+    SET read_by_captain = true
+    WHERE team_id = p_team_id AND read_by_captain = false;
+    GET DIAGNOSTICS v_updated = ROW_COUNT;
+    RETURN v_updated;
+  ELSE
+    RAISE EXCEPTION 'Bu takımın mesajlarına erişim yetkiniz yok.';
+  END IF;
+END;
+$$;
+
 -- 7.3 Kaptan Değişiklik Talebi Gönderme RPC'si
--- İSG alanlarının değiştirilmesini, bekleyen talep varken yeni talep gönderilmesini ve
+-- İSG ve T.C. alanlarının değiştirilmesini, bekleyen talep varken yeni talep gönderilmesini ve
 -- >2 kaptan / e-postasız kaptan atamasını sunucu tarafında reddeder.
 CREATE OR REPLACE FUNCTION public.submit_team_change_request(
   p_team_id uuid,
-  p_items jsonb
+  p_items jsonb,
+  p_submission_note text DEFAULT NULL
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -634,6 +897,7 @@ DECLARE
   v_submitter_name text;
   v_request_id uuid;
   v_primary_admin_name text;
+  v_note text;
   v_item jsonb;
   v_entity_type text;
   v_action_type text;
@@ -660,6 +924,11 @@ BEGIN
     RAISE EXCEPTION 'Gönderilecek en az bir değişiklik bulunmalıdır.';
   END IF;
 
+  v_note := NULLIF(trim(coalesce(p_submission_note, '')), '');
+  IF v_note IS NOT NULL AND char_length(v_note) > 500 THEN
+    RAISE EXCEPTION 'Açıklama notu en fazla 500 karakter olabilir.';
+  END IF;
+
   -- Bekleyen talep kilidi kontrolü
   IF EXISTS (
     SELECT 1 FROM public.change_requests
@@ -682,8 +951,8 @@ BEGIN
   ORDER BY created_at ASC
   LIMIT 1;
 
-  INSERT INTO public.change_requests (team_id, submitted_by_email, submitted_by_name, status)
-  VALUES (p_team_id, v_email, coalesce(v_submitter_name, v_email), 'pending')
+  INSERT INTO public.change_requests (team_id, submitted_by_email, submitted_by_name, status, submission_note)
+  VALUES (p_team_id, v_email, coalesce(v_submitter_name, v_email), 'pending', v_note)
   RETURNING id INTO v_request_id;
 
   FOR v_item IN SELECT * FROM jsonb_array_elements(p_items)
@@ -730,9 +999,13 @@ BEGIN
       v_item_count := v_item_count + 1;
 
     ELSIF v_entity_type = 'member' THEN
-      -- İSG alanları kesinlikle kaptan payload'ında reddedilir
+      -- İSG ve T.C. Kimlik No alanları kesinlikle kaptan payload'ında reddedilir
       IF v_after ? 'isg_status' OR v_after ? 'isg_form_link' THEN
         RAISE EXCEPTION 'Takım Kaptanları İSG Durumu veya İSG Form Linki alanlarını değiştiremez.';
+      END IF;
+
+      IF v_after ? 'tc_no' THEN
+        RAISE EXCEPTION 'Takım Kaptanları T.C. Kimlik No alanını gönderemez veya değiştiremez.';
       END IF;
 
       IF v_action_type = 'create' THEN
@@ -972,9 +1245,9 @@ BEGIN
         WHERE id = v_req.team_id;
 
       ELSIF v_item.entity_type = 'member' THEN
-        -- Güvenlik doğrulaması: İSG alanları kesinlikle payload üzerinden değiştirilemez
-        IF (v_item.after_data IS NOT NULL) AND (v_item.after_data ? 'isg_status' OR v_item.after_data ? 'isg_form_link') THEN
-          RAISE EXCEPTION 'Güvenlik ihlali: Kaptan talebi İSG alanlarını değiştiremez.';
+        -- Güvenlik doğrulaması: İSG ve T.C. alanları kesinlikle payload üzerinden değiştirilemez
+        IF (v_item.after_data IS NOT NULL) AND (v_item.after_data ? 'isg_status' OR v_item.after_data ? 'isg_form_link' OR v_item.after_data ? 'tc_no') THEN
+          RAISE EXCEPTION 'Güvenlik ihlali: Kaptan talebi İSG veya T.C. Kimlik No alanlarını değiştiremez.';
         END IF;
 
         IF v_item.action_type = 'create' THEN
@@ -1005,8 +1278,12 @@ BEGIN
           WHERE id = v_item.target_id AND team_id = v_req.team_id;
 
         ELSIF v_item.action_type = 'delete' THEN
-          DELETE FROM public.members
-          WHERE id = v_item.target_id AND team_id = v_req.team_id;
+          IF EXISTS (
+            SELECT 1 FROM public.members
+            WHERE id = v_item.target_id AND team_id = v_req.team_id
+          ) THEN
+            PERFORM public.archive_and_delete_member(v_item.target_id);
+          END IF;
         END IF;
       END IF;
 
@@ -1089,6 +1366,13 @@ BEGIN
     WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'change_request_items'
   ) THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.change_request_items;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'team_messages'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.team_messages;
   END IF;
 END
 $$;

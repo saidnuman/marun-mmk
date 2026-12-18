@@ -4,10 +4,13 @@ import type {
   ChangeRequest,
   ClubNote,
   DraftChangePayloadItem,
+  FormerMember,
   Member,
   MemberRole,
   SuperAdmin,
+  SuperAdminContact,
   Team,
+  TeamMessage,
   TeamStatus,
 } from '../types/database';
 
@@ -15,6 +18,12 @@ export async function getMyAccessProfile(): Promise<AccessProfile> {
   const { data, error } = await supabase.rpc('get_my_access_profile');
   if (error) throw new Error(error.message);
   return data as AccessProfile;
+}
+
+export async function fetchSuperAdminContacts(): Promise<SuperAdminContact[]> {
+  const { data, error } = await supabase.rpc('get_super_admin_contacts');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as SuperAdminContact[];
 }
 
 export async function fetchTeams(): Promise<Team[]> {
@@ -35,12 +44,23 @@ export async function fetchTeamMembersSafe(teamId: string): Promise<Member[]> {
 }
 
 export async function fetchAllMembersAdmin(): Promise<Member[]> {
-  const { data, error } = await supabase
-    .from('members')
-    .select('*')
-    .order('full_name', { ascending: true });
-  if (error) throw new Error(error.message);
-  return (data ?? []) as Member[];
+  const [membersRes, privateRes] = await Promise.all([
+    supabase.from('members').select('*').order('full_name', { ascending: true }),
+    supabase.from('member_private_info').select('member_id, tc_no'),
+  ]);
+
+  if (membersRes.error) throw new Error(membersRes.error.message);
+  if (privateRes.error) throw new Error(privateRes.error.message);
+
+  const tcMap = new Map<string, string | null>();
+  for (const row of privateRes.data ?? []) {
+    tcMap.set(row.member_id as string, (row.tc_no as string | null) ?? null);
+  }
+
+  return ((membersRes.data ?? []) as Member[]).map((m) => ({
+    ...m,
+    tc_no: tcMap.get(m.id) ?? null,
+  }));
 }
 
 export async function createTeam(input: {
@@ -92,6 +112,7 @@ export async function createMemberAdmin(input: {
   department?: string | null;
   isg_status?: boolean;
   isg_form_link?: string | null;
+  tc_no?: string | null;
 }): Promise<Member> {
   const { data, error } = await supabase
     .from('members')
@@ -109,7 +130,21 @@ export async function createMemberAdmin(input: {
     .select()
     .single();
   if (error) throw new Error(error.message);
-  return data as Member;
+
+  const member = data as Member;
+  const cleanTc = input.tc_no?.trim() || null;
+
+  if (cleanTc) {
+    const { error: tcErr } = await supabase
+      .from('member_private_info')
+      .upsert({ member_id: member.id, tc_no: cleanTc }, { onConflict: 'member_id' });
+    if (tcErr) throw new Error(tcErr.message);
+    member.tc_no = cleanTc;
+  } else {
+    member.tc_no = null;
+  }
+
+  return member;
 }
 
 export async function updateMemberAdmin(
@@ -123,12 +158,15 @@ export async function updateMemberAdmin(
     department: string | null;
     isg_status: boolean;
     isg_form_link: string | null;
+    tc_no: string | null;
   }>,
 ): Promise<Member> {
-  const payload = { ...input };
+  const { tc_no, ...memberFields } = input;
+  const payload = { ...memberFields };
   if (typeof payload.email === 'string') {
     payload.email = payload.email.trim().toLowerCase() || null;
   }
+
   const { data, error } = await supabase
     .from('members')
     .update(payload)
@@ -136,12 +174,110 @@ export async function updateMemberAdmin(
     .select()
     .single();
   if (error) throw new Error(error.message);
-  return data as Member;
+
+  const member = data as Member;
+
+  if (tc_no !== undefined) {
+    const cleanTc = tc_no?.trim() || null;
+    if (cleanTc) {
+      const { error: tcErr } = await supabase
+        .from('member_private_info')
+        .upsert({ member_id: memberId, tc_no: cleanTc }, { onConflict: 'member_id' });
+      if (tcErr) throw new Error(tcErr.message);
+      member.tc_no = cleanTc;
+    } else {
+      const { error: tcErr } = await supabase
+        .from('member_private_info')
+        .delete()
+        .eq('member_id', memberId);
+      if (tcErr) throw new Error(tcErr.message);
+      member.tc_no = null;
+    }
+  }
+
+  return member;
 }
 
 export async function deleteMemberAdmin(memberId: string): Promise<void> {
-  const { error } = await supabase.from('members').delete().eq('id', memberId);
+  const { error } = await supabase.rpc('archive_and_delete_member', {
+    p_member_id: memberId,
+  });
   if (error) throw new Error(error.message);
+}
+
+// Former Members Archive (Super Admin only)
+export async function fetchFormerMembers(): Promise<FormerMember[]> {
+  const { data, error } = await supabase
+    .from('former_members')
+    .select('*')
+    .order('left_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as FormerMember[];
+}
+
+// Team Messages (Super Admin & Captains only)
+export async function fetchTeamMessages(
+  teamId: string,
+  limit = 50,
+  beforeCreatedAt?: string,
+): Promise<{ messages: TeamMessage[]; hasMore: boolean }> {
+  let query = supabase
+    .from('team_messages')
+    .select('*')
+    .eq('team_id', teamId)
+    .order('created_at', { ascending: false })
+    .limit(limit + 1);
+
+  if (beforeCreatedAt) {
+    query = query.lt('created_at', beforeCreatedAt);
+  }
+
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+
+  const rows = (data ?? []) as TeamMessage[];
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  return {
+    messages: page.reverse(),
+    hasMore,
+  };
+}
+
+export async function sendTeamMessage(teamId: string, content: string): Promise<TeamMessage> {
+  const { data, error } = await supabase.rpc('send_team_message', {
+    p_team_id: teamId,
+    p_content: content,
+  });
+  if (error) throw new Error(error.message);
+  return data as TeamMessage;
+}
+
+export async function markTeamMessagesRead(teamId: string): Promise<number> {
+  const { data, error } = await supabase.rpc('mark_team_messages_read', {
+    p_team_id: teamId,
+  });
+  if (error) throw new Error(error.message);
+  return Number(data ?? 0);
+}
+
+export async function fetchUnreadMessageCounts(
+  viewerRole: 'super_admin' | 'captain',
+): Promise<Record<string, number>> {
+  const unreadCol = viewerRole === 'super_admin' ? 'read_by_admin' : 'read_by_captain';
+  const { data, error } = await supabase
+    .from('team_messages')
+    .select('team_id')
+    .eq(unreadCol, false);
+
+  if (error) throw new Error(error.message);
+
+  const counts: Record<string, number> = {};
+  for (const row of data ?? []) {
+    const tid = row.team_id as string;
+    counts[tid] = (counts[tid] ?? 0) + 1;
+  }
+  return counts;
 }
 
 // Club Notes (Super Admin only)
@@ -250,10 +386,12 @@ export async function fetchTeamOpenRequest(teamId: string): Promise<ChangeReques
 export async function submitTeamChangeRequest(
   teamId: string,
   items: DraftChangePayloadItem[],
+  submissionNote?: string | null,
 ): Promise<{ request_id: string; primary_super_admin_name: string }> {
   const { data, error } = await supabase.rpc('submit_team_change_request', {
     p_team_id: teamId,
     p_items: items,
+    p_submission_note: submissionNote?.trim() || null,
   });
   if (error) throw new Error(error.message);
   return data as { request_id: string; primary_super_admin_name: string };

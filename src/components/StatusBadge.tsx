@@ -14,15 +14,18 @@ export function TeamStatusBadge({ status }: { status: TeamStatus }) {
   );
 }
 
-export function RoleBadge({ role }: { role: MemberRole }) {
+export function RoleBadge({ role }: { role: MemberRole | string }) {
   const isCaptain = role === 'Takım Kaptanı';
   const isLead = role.includes('Başkanı') || role === 'Kaptan Yardımcısı';
+  const isUnitMember = role.includes('Birimi');
 
   const cls = isCaptain
     ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800 font-semibold'
     : isLead
       ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800'
-      : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+      : isUnitMember
+        ? 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800'
+        : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
 
   return (
     <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs ${cls}`}>

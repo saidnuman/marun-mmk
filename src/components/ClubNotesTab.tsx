@@ -3,6 +3,7 @@ import { Plus, Pencil, Trash2, Save, X, FileText } from 'lucide-react';
 import { createClubNote, deleteClubNote, updateClubNote } from '../lib/api';
 import { useToast } from '../contexts/ToastContext';
 import type { ClubNote } from '../types/database';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface ClubNotesTabProps {
   notes: ClubNote[];
@@ -15,6 +16,7 @@ export function ClubNotesTab({ notes, onRefresh }: ClubNotesTabProps) {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deletingNote, setDeletingNote] = useState<ClubNote | null>(null);
 
   const startNew = () => {
     setEditingId('new');
@@ -49,8 +51,7 @@ export function ClubNotesTab({ notes, onRefresh }: ClubNotesTabProps) {
     }
   };
 
-  const handleDelete = async (note: ClubNote) => {
-    if (!window.confirm(`"${note.title}" notunu silmek istediğinize emin misiniz?`)) return;
+  const confirmDeleteNote = async (note: ClubNote) => {
     try {
       await deleteClubNote(note.id);
       showToast('Not silindi.', 'success');
@@ -154,8 +155,8 @@ export function ClubNotesTab({ notes, onRefresh }: ClubNotesTabProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleDelete(note)}
-                      className="rounded p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                      onClick={() => setDeletingNote(note)}
+                      className="rounded p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
                       title="Sil"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -172,6 +173,16 @@ export function ClubNotesTab({ notes, onRefresh }: ClubNotesTabProps) {
             </div>
           ))}
         </div>
+      )}
+
+      {deletingNote && (
+        <ConfirmDeleteModal
+          title="Kulüp Notunu Sil"
+          description={`"${deletingNote.title}" başlıklı kulüp notunu kalıcı olarak silmek istediğinize emin misiniz?`}
+          confirmLabel="Notu Sil"
+          onClose={() => setDeletingNote(null)}
+          onConfirm={() => confirmDeleteNote(deletingNote)}
+        />
       )}
     </div>
   );

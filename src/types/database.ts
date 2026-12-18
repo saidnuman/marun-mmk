@@ -1,12 +1,48 @@
+export const MEMBER_ROLE_GROUPS = [
+  {
+    label: 'Yönetim / Genel',
+    roles: ['Takım Kaptanı', 'Kaptan Yardımcısı', 'Üye'],
+  },
+  {
+    label: 'Birim Başkanları',
+    roles: [
+      'Mekanik Birim Başkanı',
+      'Elektronik Birim Başkanı',
+      'Yazılım Birim Başkanı',
+      'Bilgisayar Birim Başkanı',
+      'Analiz Birim Başkanı',
+      'Sponsorluk Başkanı',
+    ],
+  },
+  {
+    label: 'Birim Üyeleri',
+    roles: [
+      'Mekanik Birimi',
+      'Elektronik Birimi',
+      'Yazılım Birimi',
+      'Bilgisayar Birimi',
+      'Analiz Birimi',
+      'Sponsorluk Birimi',
+    ],
+  },
+] as const;
+
 export const MEMBER_ROLES = [
   'Takım Kaptanı',
   'Kaptan Yardımcısı',
   'Üye',
-  'Sponsorluk Başkanı',
   'Mekanik Birim Başkanı',
   'Elektronik Birim Başkanı',
   'Yazılım Birim Başkanı',
   'Bilgisayar Birim Başkanı',
+  'Analiz Birim Başkanı',
+  'Sponsorluk Başkanı',
+  'Mekanik Birimi',
+  'Elektronik Birimi',
+  'Yazılım Birimi',
+  'Bilgisayar Birimi',
+  'Analiz Birimi',
+  'Sponsorluk Birimi',
 ] as const;
 
 export type MemberRole = (typeof MEMBER_ROLES)[number];
@@ -32,6 +68,11 @@ export interface SuperAdmin {
   created_at: string;
 }
 
+export interface SuperAdminContact {
+  full_name: string;
+  email: string;
+}
+
 export interface Team {
   id: string;
   name: string;
@@ -55,9 +96,42 @@ export interface Member {
   department: string | null;
   isg_status: boolean | null;
   isg_form_link: string | null;
+  /** Yalnızca Süper Admin görünümünde member_private_info tablosundan yüklenir */
+  tc_no?: string | null;
   is_self?: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface FormerMember {
+  id: string;
+  full_name: string;
+  tc_no: string | null;
+  role: string;
+  phone: string | null;
+  email: string | null;
+  student_no: string | null;
+  department: string | null;
+  isg_status: boolean;
+  isg_form_link: string | null;
+  team_id: string | null;
+  team_name: string;
+  team_category: string;
+  joined_at: string;
+  left_at: string;
+  removed_by_email: string;
+}
+
+export interface TeamMessage {
+  id: string;
+  team_id: string;
+  sender_email: string;
+  sender_name: string;
+  sender_role: 'super_admin' | 'captain';
+  content: string;
+  read_by_admin: boolean;
+  read_by_captain: boolean;
+  created_at: string;
 }
 
 export interface ClubNote {
@@ -95,6 +169,7 @@ export interface ChangeRequest {
   team_id: string;
   submitted_by_email: string;
   submitted_by_name: string;
+  submission_note: string | null;
   status: ChangeRequestStatus;
   created_at: string;
   resolved_at: string | null;

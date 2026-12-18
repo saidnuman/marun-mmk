@@ -1,5 +1,6 @@
-import type { Member, Team } from '../types/database';
+import type { FormerMember, Member, Team } from '../types/database';
 import {
+  buildFormerMembersWorkbook,
   buildSingleTeamWorkbook,
   buildSummaryWorkbook,
   workbookToXlsxBlob,
@@ -172,8 +173,10 @@ export interface DriveSyncLogItem {
 export async function syncAllToGoogleDrive(params: {
   teams: Team[];
   allMembers: Member[];
+  formerMembers: FormerMember[];
   driveFolderId: string;
   masterExcelDriveFileId: string;
+  formerMembersExcelDriveFileId: string;
   onProgress: (log: DriveSyncLogItem) => void;
 }): Promise<DriveSyncLogItem[]> {
   const accessToken = await requestDriveAccessToken();
@@ -223,7 +226,7 @@ export async function syncAllToGoogleDrive(params: {
     });
   }
 
-  // 2) Her mevcut takım için ayrı .xlsx (Silinen takımların Drive dosyalarına KESİNLİKLE dokunulmaz)
+  // 2) Her mevcut takım için ayrı .xlsx (T.C. Kimlik No dahil; silinen takımların Drive dosyalarına dokunulmaz)
   const ts = formatTimestampForFilename();
 
   for (const team of params.teams) {
@@ -265,6 +268,45 @@ export async function syncAllToGoogleDrive(params: {
         message: err instanceof Error ? err.message : 'Bilinmeyen hata',
       });
     }
+  }
+
+  // 3) eski_üyeler.xlsx (Eski Üyeler Arşivi — varsa üzerine güncelle, yoksa oluştur ve ID'sini kaydet)
+  try {
+    const formerWb = buildFormerMembersWorkbook(params.formerMembers);
+    const formerBlob = workbookToXlsxBlob(formerWb);
+
+    if (params.formerMembersExcelDriveFileId.trim()) {
+      const updated = await updateDriveXlsxFile(
+        accessToken,
+        params.formerMembersExcelDriveFileId.trim(),
+        formerBlob,
+      );
+      pushLog({
+        label: 'Eski Üyeler Arşivi',
+        fileName: updated.name || 'eski_üyeler.xlsx',
+        action: 'updated',
+      });
+    } else {
+      const created = await createDriveXlsxFile(
+        accessToken,
+        'eski_üyeler.xlsx',
+        formerBlob,
+        params.driveFolderId,
+      );
+      await saveAppSetting('former_members_excel_drive_file_id', created.id);
+      pushLog({
+        label: 'Eski Üyeler Arşivi',
+        fileName: created.name,
+        action: 'created',
+      });
+    }
+  } catch (err) {
+    pushLog({
+      label: 'Eski Üyeler Arşivi',
+      fileName: 'eski_üyeler.xlsx',
+      action: 'error',
+      message: err instanceof Error ? err.message : 'Bilinmeyen hata',
+    });
   }
 
   return logs;

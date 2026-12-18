@@ -4,6 +4,7 @@ import { fetchTeamMembersSafe, fetchTeams } from '../lib/api';
 import type { Member, Team } from '../types/database';
 import { Navbar } from './Navbar';
 import { IsgBadge, RoleBadge, TeamStatusBadge } from './StatusBadge';
+import { AdminContactFooter } from './AdminContactFooter';
 
 export function MemberView() {
   const [teams, setTeams] = useState<Team[]>([]);
@@ -59,14 +60,14 @@ export function MemberView() {
   const currentTeam = teams.find((t) => t.id === selectedTeamId);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
       <Navbar
         teamsForSwitcher={teams}
         selectedTeamId={selectedTeamId}
         onSelectTeam={setSelectedTeamId}
       />
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
+      <main className="flex-1 w-full mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
         {error && (
           <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
             {error}
@@ -190,6 +191,8 @@ export function MemberView() {
           )}
         </div>
       </main>
+
+      <AdminContactFooter />
     </div>
   );
 }

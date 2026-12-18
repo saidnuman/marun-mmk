@@ -4,6 +4,7 @@ import { addSuperAdmin, deleteSuperAdmin } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import type { SuperAdmin } from '../types/database';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface AdminManagementTabProps {
   admins: SuperAdmin[];
@@ -16,6 +17,7 @@ export function AdminManagementTab({ admins, onRefresh }: AdminManagementTabProp
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deletingAdmin, setDeletingAdmin] = useState<SuperAdmin | null>(null);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,14 +36,15 @@ export function AdminManagementTab({ admins, onRefresh }: AdminManagementTabProp
     }
   };
 
-  const handleRemove = async (admin: SuperAdmin) => {
+  const requestRemove = (admin: SuperAdmin) => {
     if (admin.email.toLowerCase() === profile?.email.toLowerCase()) {
       showToast('Kendi Süper Admin hesabınızı silemezsiniz.', 'error');
       return;
     }
-    if (!window.confirm(`${admin.full_name} (${admin.email}) Süper Admin yetkisini kaldırmak istiyor musunuz?`)) {
-      return;
-    }
+    setDeletingAdmin(admin);
+  };
+
+  const confirmRemove = async (admin: SuperAdmin) => {
     try {
       await deleteSuperAdmin(admin.id);
       showToast('Süper Admin kaldırıldı.', 'success');
@@ -124,7 +127,7 @@ export function AdminManagementTab({ admins, onRefresh }: AdminManagementTabProp
                 <button
                   type="button"
                   disabled={isSelf}
-                  onClick={() => void handleRemove(admin)}
+                  onClick={() => requestRemove(admin)}
                   title={isSelf ? 'Kendi hesabınızı silemezsiniz' : 'Süper Admin yetkisini kaldır'}
                   className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-35 disabled:cursor-not-allowed dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/50 cursor-pointer"
                 >
@@ -136,6 +139,17 @@ export function AdminManagementTab({ admins, onRefresh }: AdminManagementTabProp
           })}
         </ul>
       </div>
+
+      {deletingAdmin && (
+        <ConfirmDeleteModal
+          title="Süper Admin Yetkisini Kaldır"
+          description={`${deletingAdmin.full_name} (${deletingAdmin.email}) kullanıcısının Süper Admin yetkisini kaldırmak istediğinize emin misiniz? Bu işlem sonrası yönetici paneline erişimi kesilecektir.`}
+          confirmLabel="Yetkiyi Kaldır"
+          requireCheckboxLabel="Evet, bu kullanıcının Süper Admin yetkisini kaldırmak istiyorum."
+          onClose={() => setDeletingAdmin(null)}
+          onConfirm={() => confirmRemove(deletingAdmin)}
+        />
+      )}
     </div>
   );
 }

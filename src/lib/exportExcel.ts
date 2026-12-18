@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import type { Member, Team } from '../types/database';
+import type { FormerMember, Member, Team } from '../types/database';
 
 export interface TeamSummaryRow {
   team: Team;
@@ -47,10 +47,20 @@ function sanitizeSheetName(name: string, used: Set<string>): string {
   return candidate;
 }
 
+function formatDateTr(iso: string | null | undefined): string {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleDateString('tr-TR');
+  } catch {
+    return '';
+  }
+}
+
 function membersToSheetRows(members: Member[]) {
   return members.map((m, idx) => ({
     '#': idx + 1,
     'Ad-Soyad': m.full_name,
+    'T.C. Kimlik No': m.tc_no || '',
     Görev: m.role,
     Telefon: m.phone || '',
     'E-posta': m.email || '',
@@ -97,6 +107,7 @@ export function buildSingleTeamWorkbook(team: Team, teamMembers: Member[]): XLSX
   ws['!cols'] = [
     { wch: 4 },
     { wch: 24 },
+    { wch: 15 },
     { wch: 22 },
     { wch: 16 },
     { wch: 28 },
@@ -119,6 +130,7 @@ export function buildAllTeamsDetailedWorkbook(teams: Team[], allMembers: Member[
     ws['!cols'] = [
       { wch: 4 },
       { wch: 24 },
+      { wch: 15 },
       { wch: 22 },
       { wch: 16 },
       { wch: 28 },
@@ -149,6 +161,7 @@ export function buildMissingIsgWorkbook(teams: Team[], allMembers: Member[]): XL
     '#': idx + 1,
     Takım: teamNameMap.get(m.team_id) || '—',
     'Ad-Soyad': m.full_name,
+    'T.C. Kimlik No': m.tc_no || '',
     Görev: m.role,
     Telefon: m.phone || '',
     'E-posta': m.email || '',
@@ -163,6 +176,7 @@ export function buildMissingIsgWorkbook(teams: Team[], allMembers: Member[]): XL
     { wch: 4 },
     { wch: 22 },
     { wch: 24 },
+    { wch: 15 },
     { wch: 22 },
     { wch: 16 },
     { wch: 28 },
@@ -171,6 +185,60 @@ export function buildMissingIsgWorkbook(teams: Team[], allMembers: Member[]): XL
     { wch: 12 },
   ];
   XLSX.utils.book_append_sheet(wb, ws, 'İSG Eksik Üyeler');
+  return wb;
+}
+
+export function buildFormerMembersWorkbook(formerMembers: FormerMember[]): XLSX.WorkBook {
+  const rows = formerMembers.map((fm, idx) => ({
+    'Sıra No': idx + 1,
+    'Ad-Soyad': fm.full_name,
+    'T.C. Kimlik No': fm.tc_no || '',
+    'E-posta': fm.email || '',
+    Telefon: fm.phone || '',
+    'Öğrenci No': fm.student_no || '',
+    Bölüm: fm.department || '',
+    'İSG Durumu': fm.isg_status ? 'Evet' : 'Hayır',
+    Takım: fm.team_name,
+    Görev: fm.role,
+    'Göreve Başlangıç Tarihi': formatDateTr(fm.joined_at),
+    'Ayrılış Tarihi': formatDateTr(fm.left_at),
+  }));
+
+  const wb = XLSX.utils.book_new();
+  const ws =
+    rows.length > 0
+      ? XLSX.utils.json_to_sheet(rows)
+      : XLSX.utils.aoa_to_sheet([
+          [
+            'Sıra No',
+            'Ad-Soyad',
+            'T.C. Kimlik No',
+            'E-posta',
+            'Telefon',
+            'Öğrenci No',
+            'Bölüm',
+            'İSG Durumu',
+            'Takım',
+            'Görev',
+            'Göreve Başlangıç Tarihi',
+            'Ayrılış Tarihi',
+          ],
+        ]);
+  ws['!cols'] = [
+    { wch: 8 },
+    { wch: 24 },
+    { wch: 15 },
+    { wch: 28 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 26 },
+    { wch: 12 },
+    { wch: 22 },
+    { wch: 22 },
+    { wch: 22 },
+    { wch: 16 },
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, 'Eski Üyeler');
   return wb;
 }
 
@@ -201,4 +269,9 @@ export function downloadTeamDetailedExcel(teams: Team[], allMembers: Member[], s
 export function downloadMissingIsgExcel(teams: Team[], allMembers: Member[]) {
   const wb = buildMissingIsgWorkbook(teams, allMembers);
   XLSX.writeFile(wb, 'MMK_ISG_Eksik_Uyeler.xlsx');
+}
+
+export function downloadFormerMembersExcel(formerMembers: FormerMember[]) {
+  const wb = buildFormerMembersWorkbook(formerMembers);
+  XLSX.writeFile(wb, 'eski_üyeler.xlsx');
 }
