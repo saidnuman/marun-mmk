@@ -1020,12 +1020,17 @@ BEGIN
         RAISE EXCEPTION 'Kaptanlar yeni takım oluşturamaz veya takım silemez.';
       END IF;
 
+      -- Takım durumu yalnızca Süper Admin tarafından değiştirilebilir
+      IF v_after ? 'status' OR v_after ? 'team_status' THEN
+        RAISE EXCEPTION 'Takım Kaptanları takım durumunu değiştiremez. Bu yetki yalnızca Süper Admin''e aittir.';
+      END IF;
+
       SELECT * INTO v_existing_team FROM public.teams WHERE id = p_team_id;
       IF NOT FOUND THEN
         RAISE EXCEPTION 'Takım bulunamadı.';
       END IF;
 
-      -- Kaptan takım adı, durum ve iletişim notunu düzenleyebilir
+      -- Kaptan yalnızca takım adı ve iletişim notunu düzenleyebilir
       IF v_after ? 'name' THEN
         v_new_team_name := trim(coalesce(v_after ->> 'name', ''));
         IF v_new_team_name = '' THEN
@@ -1035,19 +1040,13 @@ BEGIN
         v_new_team_name := v_existing_team.name;
       END IF;
 
-      IF v_after ? 'status' AND (v_after ->> 'status') NOT IN ('Aktif', 'Pasif', 'Belirsiz') THEN
-        RAISE EXCEPTION 'Geçersiz takım durumu.';
-      END IF;
-
       v_before := jsonb_build_object(
         'name', v_existing_team.name,
-        'status', v_existing_team.status,
         'contact_note', coalesce(v_existing_team.contact_note, '')
       );
 
       v_after := jsonb_build_object(
         'name', v_new_team_name,
-        'status', coalesce(v_after ->> 'status', v_existing_team.status),
         'contact_note', coalesce(v_after ->> 'contact_note', coalesce(v_existing_team.contact_note, ''))
       );
 
@@ -1299,6 +1298,7 @@ BEGIN
     ELSE
       -- APPROVED: Ana tablolara uygula
       IF v_item.entity_type = 'team' AND v_item.action_type = 'update' THEN
+        -- Güvenlik: status alanına kaptan talebi üzerinden kesinlikle dokunulmaz
         UPDATE public.teams
         SET
           name = CASE
@@ -1306,7 +1306,6 @@ BEGIN
               THEN trim(v_item.after_data ->> 'name')
             ELSE name
           END,
-          status = coalesce(v_item.after_data ->> 'status', status),
           contact_note = CASE
             WHEN v_item.after_data ? 'contact_note' THEN NULLIF(trim(v_item.after_data ->> 'contact_note'), '')
             ELSE contact_note

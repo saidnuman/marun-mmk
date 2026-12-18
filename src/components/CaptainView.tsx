@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Check,
   Clock,
   ExternalLink,
   MessageSquare,
@@ -23,12 +24,10 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import {
-  TEAM_STATUSES,
   type ChangeRequest,
   type DraftChangePayloadItem,
   type Member,
   type Team,
-  type TeamStatus,
 } from '../types/database';
 import { Navbar } from './Navbar';
 import { IsgBadge, RoleBadge, TeamStatusBadge } from './StatusBadge';
@@ -44,7 +43,6 @@ interface DraftMemberCreate extends MemberFormValues {
 
 interface CaptainPersistedDraft {
   draftName: string;
-  draftStatus: TeamStatus;
   draftContactNote: string;
   draftCreates: DraftMemberCreate[];
   draftUpdates: Record<string, MemberFormValues>;
@@ -84,7 +82,9 @@ export function CaptainView({
 
   // Draft states (never written directly to DB)
   const [draftName, setDraftName] = useState('');
-  const [draftStatus, setDraftStatus] = useState<TeamStatus>('Aktif');
+  const [isEditingTeamName, setIsEditingTeamName] = useState(false);
+  const [inlineTeamName, setInlineTeamName] = useState('');
+  const [inlineNameError, setInlineNameError] = useState<string | null>(null);
   const [draftContactNote, setDraftContactNote] = useState('');
   const [draftCreates, setDraftCreates] = useState<DraftMemberCreate[]>([]);
   const [draftUpdates, setDraftUpdates] = useState<Record<string, MemberFormValues>>({});
@@ -166,7 +166,9 @@ export function CaptainView({
         clearDraft(getDraftStorageKey(team.id));
       }
       setDraftName(team?.name ?? '');
-      setDraftStatus(team?.status ?? 'Aktif');
+      setIsEditingTeamName(false);
+      setInlineTeamName(team?.name ?? '');
+      setInlineNameError(null);
       setDraftContactNote(team?.contact_note ?? '');
       setDraftCreates([]);
       setDraftUpdates({});
@@ -191,7 +193,9 @@ export function CaptainView({
       const saved = readDraft<CaptainPersistedDraft>(getDraftStorageKey(team.id));
       if (saved) {
         setDraftName(saved.draftName ?? team.name);
-        setDraftStatus(saved.draftStatus ?? team.status);
+        setIsEditingTeamName(false);
+        setInlineTeamName(saved.draftName ?? team.name);
+        setInlineNameError(null);
         setDraftContactNote(saved.draftContactNote ?? team.contact_note ?? '');
         setDraftCreates(Array.isArray(saved.draftCreates) ? saved.draftCreates : []);
         setDraftUpdates(saved.draftUpdates && typeof saved.draftUpdates === 'object' ? saved.draftUpdates : {});
@@ -319,10 +323,9 @@ export function CaptainView({
     if (!currentTeam) return false;
     return (
       draftName.trim() !== currentTeam.name.trim() ||
-      draftStatus !== currentTeam.status ||
       draftContactNote.trim() !== (currentTeam.contact_note ?? '').trim()
     );
-  }, [currentTeam, draftName, draftStatus, draftContactNote]);
+  }, [currentTeam, draftName, draftContactNote]);
 
   // Persist captain draft in sessionStorage so tab sleep/backgrounding never loses edits
   useEffect(() => {
@@ -338,7 +341,6 @@ export function CaptainView({
     if (hasAnyChange) {
       writeDraft<CaptainPersistedDraft>(key, {
         draftName,
-        draftStatus,
         draftContactNote,
         draftCreates,
         draftUpdates,
@@ -356,7 +358,6 @@ export function CaptainView({
     getDraftStorageKey,
     teamInfoChanged,
     draftName,
-    draftStatus,
     draftContactNote,
     draftCreates,
     draftUpdates,
@@ -369,9 +370,6 @@ export function CaptainView({
     const lines: string[] = [];
     if (draftName.trim() !== currentTeam.name.trim()) {
       lines.push(`Takım Adı: ${currentTeam.name} → ${draftName.trim()}`);
-    }
-    if (draftStatus !== currentTeam.status) {
-      lines.push(`Takım Durumu: ${currentTeam.status} → ${draftStatus}`);
     }
     if (draftContactNote.trim() !== (currentTeam.contact_note ?? '').trim()) {
       lines.push('İletişim / Durum Notu güncellendi');
@@ -389,7 +387,31 @@ export function CaptainView({
       lines.push(`− Üye Çıkarma: ${orig?.full_name ?? id}`);
     }
     return lines;
-  }, [currentTeam, draftName, draftStatus, draftContactNote, draftCreates, draftUpdates, draftDeletes, members]);
+  }, [currentTeam, draftName, draftContactNote, draftCreates, draftUpdates, draftDeletes, members]);
+
+  const startInlineTeamNameEdit = () => {
+    if (isLocked || !currentTeam) return;
+    setInlineTeamName(draftName || currentTeam.name);
+    setInlineNameError(null);
+    setIsEditingTeamName(true);
+  };
+
+  const confirmInlineTeamNameEdit = () => {
+    const cleaned = inlineTeamName.trim();
+    if (!cleaned) {
+      setInlineNameError('Takım adı boş bırakılamaz.');
+      return;
+    }
+    setDraftName(cleaned);
+    setInlineNameError(null);
+    setIsEditingTeamName(false);
+  };
+
+  const cancelInlineTeamNameEdit = () => {
+    setInlineTeamName(draftName || currentTeam?.name || '');
+    setInlineNameError(null);
+    setIsEditingTeamName(false);
+  };
 
   const totalDraftChanges = useMemo(() => {
     let n = teamInfoChanged ? 1 : 0;
@@ -426,7 +448,6 @@ export function CaptainView({
         target_id: currentTeam.id,
         after_data: {
           name: draftName.trim(),
-          status: draftStatus,
           contact_note: draftContactNote.trim(),
         },
       });
@@ -575,11 +596,98 @@ export function CaptainView({
             {currentTeam && (
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      <h1 className="text-xl font-bold text-slate-900 dark:text-white">{currentTeam.name}</h1>
-                      <TeamStatusBadge status={currentTeam.status} />
-                    </div>
+                  <div className="min-w-0">
+                    {isEditingTeamName && !isLocked ? (
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={inlineTeamName}
+                            onChange={(e) => {
+                              setInlineTeamName(e.target.value);
+                              if (inlineNameError) setInlineNameError(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                confirmInlineTeamNameEdit();
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                cancelInlineTeamNameEdit();
+                              }
+                            }}
+                            placeholder="Takım adı..."
+                            aria-label="Takım adını düzenle"
+                            className={`rounded-lg border bg-white px-2.5 py-1 text-base font-bold text-slate-900 focus:outline-none focus:ring-1 dark:bg-slate-950 dark:text-white ${
+                              inlineNameError
+                                ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500'
+                                : 'border-sky-400 focus:border-sky-500 focus:ring-sky-500 dark:border-sky-600'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={confirmInlineTeamNameEdit}
+                            title="Onayla"
+                            aria-label="Takım adını onayla"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer"
+                          >
+                            <Check className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={cancelInlineTeamNameEdit}
+                            title="Vazgeç"
+                            aria-label="Düzenlemeden vazgeç"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                          <TeamStatusBadge status={currentTeam.status} />
+                        </div>
+                        {inlineNameError && (
+                          <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                            {inlineNameError}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+                          {draftName || currentTeam.name}
+                        </h1>
+                        {!isLocked && (
+                          <button
+                            type="button"
+                            onClick={startInlineTeamNameEdit}
+                            title="Takım adını düzenle"
+                            aria-label="Takım adını düzenle"
+                            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {draftName.trim() !== currentTeam.name.trim() && (
+                          <span
+                            title={`Eski ad: ${currentTeam.name}`}
+                            className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300"
+                          >
+                            Taslak
+                            {!isLocked && (
+                              <button
+                                type="button"
+                                onClick={() => setDraftName(currentTeam.name)}
+                                title={`Eski ada geri dön (${currentTeam.name})`}
+                                className="ml-0.5 rounded hover:text-amber-950 dark:hover:text-white cursor-pointer"
+                              >
+                                <RotateCcw className="h-2.5 w-2.5" />
+                              </button>
+                            )}
+                          </span>
+                        )}
+                        <TeamStatusBadge status={currentTeam.status} />
+                      </div>
+                    )}
                     {currentTeam.category && (
                       <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{currentTeam.category}</p>
                     )}
@@ -613,59 +721,18 @@ export function CaptainView({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Takım Adı (Taslak) <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      disabled={isLocked}
-                      value={draftName}
-                      onChange={(e) => setDraftName(e.target.value)}
-                      placeholder="Takım adı..."
-                      className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 disabled:opacity-60 dark:bg-slate-950 dark:text-white ${
-                        !draftName.trim()
-                          ? 'border-rose-400 focus:border-rose-500'
-                          : 'border-slate-300 dark:border-slate-700'
-                      }`}
-                    />
-                    {!draftName.trim() && (
-                      <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
-                        Takım adı boş bırakılamaz.
-                      </p>
-                    )}
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Takım Durumu (Taslak)
-                    </label>
-                    <select
-                      disabled={isLocked}
-                      value={draftStatus}
-                      onChange={(e) => setDraftStatus(e.target.value as TeamStatus)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                    >
-                      {TEAM_STATUSES.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      İletişim / Durum Notu (Taslak)
-                    </label>
-                    <input
-                      type="text"
-                      disabled={isLocked}
-                      value={draftContactNote}
-                      onChange={(e) => setDraftContactNote(e.target.value)}
-                      placeholder="Takım irtibat veya durum notu..."
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                    />
-                  </div>
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    İletişim / Durum Notu (Taslak)
+                  </label>
+                  <input
+                    type="text"
+                    disabled={isLocked}
+                    value={draftContactNote}
+                    onChange={(e) => setDraftContactNote(e.target.value)}
+                    placeholder="Takım irtibat veya durum notu..."
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                  />
                 </div>
               </div>
             )}

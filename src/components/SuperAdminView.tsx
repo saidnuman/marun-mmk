@@ -3,6 +3,7 @@ import {
   Archive,
   CalendarArrowUp,
   CalendarClock,
+  Check,
   CloudUpload,
   Download,
   ExternalLink,
@@ -17,6 +18,7 @@ import {
   StickyNote,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import {
   createMemberAdmin,
@@ -118,6 +120,12 @@ export function SuperAdminView() {
   const [termTransitionOpen, setTermTransitionOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
+
+  // Inline team rename state (Super Admin)
+  const [isEditingTeamName, setIsEditingTeamName] = useState(false);
+  const [inlineTeamName, setInlineTeamName] = useState('');
+  const [inlineNameError, setInlineNameError] = useState<string | null>(null);
+  const [savingInlineName, setSavingInlineName] = useState(false);
 
   const refreshUnreadCounts = useCallback(async () => {
     try {
@@ -293,6 +301,46 @@ export function SuperAdminView() {
     () => teams.find((t) => t.id === selectedTeamId) ?? null,
     [teams, selectedTeamId],
   );
+
+  useEffect(() => {
+    setIsEditingTeamName(false);
+    setInlineNameError(null);
+  }, [selectedTeamId]);
+
+  const startAdminInlineRename = () => {
+    if (!selectedTeam) return;
+    setInlineTeamName(selectedTeam.name);
+    setInlineNameError(null);
+    setIsEditingTeamName(true);
+  };
+
+  const confirmAdminInlineRename = async () => {
+    if (!selectedTeam || savingInlineName) return;
+    const cleaned = inlineTeamName.trim();
+    if (!cleaned) {
+      setInlineNameError('Takım adı boş bırakılamaz.');
+      return;
+    }
+    if (cleaned === selectedTeam.name.trim()) {
+      setIsEditingTeamName(false);
+      setInlineNameError(null);
+      return;
+    }
+    try {
+      setSavingInlineName(true);
+      await updateTeam(selectedTeam.id, { name: cleaned });
+      setTeams((prev) => prev.map((t) => (t.id === selectedTeam.id ? { ...t, name: cleaned } : t)));
+      showToast('Takım adı güncellendi.', 'success');
+      setIsEditingTeamName(false);
+      setInlineNameError(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Takım adı güncellenemedi.';
+      setInlineNameError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSavingInlineName(false);
+    }
+  };
 
   const selectedTeamMembers = useMemo(() => {
     if (!selectedTeam) return [];
@@ -732,13 +780,84 @@ export function SuperAdminView() {
                     <>
                       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                         <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div>
-                            <div className="flex items-center gap-2.5">
-                              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                                {selectedTeam.name}
-                              </h2>
-                              <TeamStatusBadge status={selectedTeam.status} />
-                            </div>
+                          <div className="min-w-0">
+                            {isEditingTeamName ? (
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    disabled={savingInlineName}
+                                    value={inlineTeamName}
+                                    onChange={(e) => {
+                                      setInlineTeamName(e.target.value);
+                                      if (inlineNameError) setInlineNameError(null);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        void confirmAdminInlineRename();
+                                      } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        setIsEditingTeamName(false);
+                                        setInlineNameError(null);
+                                      }
+                                    }}
+                                    aria-label="Takım adını düzenle"
+                                    className={`rounded-lg border bg-white px-2.5 py-1 text-base font-bold text-slate-900 focus:outline-none focus:ring-1 dark:bg-slate-950 dark:text-white ${
+                                      inlineNameError
+                                        ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500'
+                                        : 'border-sky-400 focus:border-sky-500 focus:ring-sky-500 dark:border-sky-600'
+                                    }`}
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={savingInlineName}
+                                    onClick={() => void confirmAdminInlineRename()}
+                                    title="Onayla"
+                                    aria-label="Takım adını onayla"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
+                                  >
+                                    <Check className="h-4 w-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={savingInlineName}
+                                    onClick={() => {
+                                      setIsEditingTeamName(false);
+                                      setInlineNameError(null);
+                                    }}
+                                    title="Vazgeç"
+                                    aria-label="Düzenlemeden vazgeç"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+                                  >
+                                    <X className="h-4 w-4" />
+                                  </button>
+                                  <TeamStatusBadge status={selectedTeam.status} />
+                                </div>
+                                {inlineNameError && (
+                                  <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                                    {inlineNameError}
+                                  </p>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                                  {selectedTeam.name}
+                                </h2>
+                                <button
+                                  type="button"
+                                  onClick={startAdminInlineRename}
+                                  title="Takım adını düzenle"
+                                  aria-label="Takım adını düzenle"
+                                  className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <TeamStatusBadge status={selectedTeam.status} />
+                              </div>
+                            )}
                             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                               {selectedTeam.category || 'Kategori belirtilmemiş'}
                               {selectedTeam.drive_file_name && ` • Drive: ${selectedTeam.drive_file_name}`}
