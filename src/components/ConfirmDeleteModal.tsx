@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Trash2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Trash2, X } from 'lucide-react';
 
-interface ConfirmDeleteModalProps {
+export interface ConfirmModalProps {
   title: string;
   description: string;
   confirmLabel?: string;
+  variant?: 'danger' | 'primary';
   /** Kritik işlemlerde (örn. takım silme) kullanıcının tam olarak yazması gereken metin */
   requireConfirmText?: string;
   /** İkinci onay adımı olarak işaretlenmesi gereken onay kutusu metni */
@@ -13,15 +14,16 @@ interface ConfirmDeleteModalProps {
   onClose: () => void;
 }
 
-export function ConfirmDeleteModal({
+export function ConfirmModal({
   title,
   description,
-  confirmLabel = 'Evet, Sil',
+  confirmLabel = 'Evet, Onayla',
+  variant = 'danger',
   requireConfirmText,
   requireCheckboxLabel,
   onConfirm,
   onClose,
-}: ConfirmDeleteModalProps) {
+}: ConfirmModalProps) {
   const [typedText, setTypedText] = useState('');
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -29,6 +31,7 @@ export function ConfirmDeleteModal({
   const textMatches = !requireConfirmText || typedText.trim() === requireConfirmText.trim();
   const checkboxMatches = !requireCheckboxLabel || checked;
   const canConfirm = textMatches && checkboxMatches && !busy;
+  const isDanger = variant === 'danger';
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,11 +46,19 @@ export function ConfirmDeleteModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]">
       <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
-            <AlertTriangle className="h-5 w-5 shrink-0" />
+          <div
+            className={`flex items-center gap-2 ${
+              isDanger ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+            }`}
+          >
+            {isDanger ? (
+              <AlertTriangle className="h-5 w-5 shrink-0" />
+            ) : (
+              <CheckCircle2 className="h-5 w-5 shrink-0" />
+            )}
             <h2 className="text-base font-bold text-slate-900 dark:text-white">{title}</h2>
           </div>
           <button
@@ -87,7 +98,7 @@ export function ConfirmDeleteModal({
                 type="checkbox"
                 checked={checked}
                 onChange={(e) => setChecked(e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500"
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
               />
               <span>{requireCheckboxLabel}</span>
             </label>
@@ -105,14 +116,22 @@ export function ConfirmDeleteModal({
             <button
               type="submit"
               disabled={!canConfirm}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
+                isDanger
+                  ? 'bg-rose-600 hover:bg-rose-500'
+                  : 'bg-emerald-600 hover:bg-emerald-500'
+              }`}
             >
-              <Trash2 className="h-3.5 w-3.5" />
-              {busy ? 'Siliniyor...' : confirmLabel}
+              {isDanger ? <Trash2 className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+              {busy ? 'İşleniyor...' : confirmLabel}
             </button>
           </div>
         </form>
       </div>
     </div>
   );
+}
+
+export function ConfirmDeleteModal(props: Omit<ConfirmModalProps, 'variant'>) {
+  return <ConfirmModal {...props} variant="danger" confirmLabel={props.confirmLabel ?? 'Evet, Sil'} />;
 }

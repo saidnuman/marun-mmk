@@ -36,20 +36,45 @@ import { MemberFormModal, type MemberFormValues } from './MemberFormModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { MessagesTab } from './MessagesTab';
 import { AdminContactFooter } from './AdminContactFooter';
+import { clearDraft, readDraft, writeDraft } from '../lib/draftStorage';
 
 interface DraftMemberCreate extends MemberFormValues {
   tempId: string;
 }
 
+interface CaptainPersistedDraft {
+  draftName: string;
+  draftStatus: TeamStatus;
+  draftContactNote: string;
+  draftCreates: DraftMemberCreate[];
+  draftUpdates: Record<string, MemberFormValues>;
+  draftDeletes: string[];
+  submissionNote: string;
+}
+
 type CaptainTab = 'team' | 'messages';
 
-export function CaptainView() {
+interface CaptainViewProps {
+  allUserTeams?: Team[];
+  selectedTeamIdOverride?: string;
+  onSelectTeamOverride?: (teamId: string) => void;
+  teamRoleBadges?: Record<string, string>;
+  onRefreshTeams?: () => Promise<void>;
+}
+
+export function CaptainView({
+  allUserTeams,
+  selectedTeamIdOverride,
+  onSelectTeamOverride,
+  teamRoleBadges,
+  onRefreshTeams,
+}: CaptainViewProps = {}) {
   const { profile, isPreviewMode, previewData } = useAuth();
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<CaptainTab>('team');
-  const [teams, setTeams] = useState<Team[]>([]);
-  const [selectedTeamId, setSelectedTeamId] = useState<string>('');
+  const [internalTeams, setInternalTeams] = useState<Team[]>([]);
+  const [internalSelectedTeamId, setInternalSelectedTeamId] = useState<string>('');
   const [members, setMembers] = useState<Member[]>([]);
   const [openRequest, setOpenRequest] = useState<ChangeRequest | null>(null);
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
@@ -58,11 +83,13 @@ export function CaptainView() {
   const [error, setError] = useState<string | null>(null);
 
   // Draft states (never written directly to DB)
+  const [draftName, setDraftName] = useState('');
   const [draftStatus, setDraftStatus] = useState<TeamStatus>('Aktif');
   const [draftContactNote, setDraftContactNote] = useState('');
   const [draftCreates, setDraftCreates] = useState<DraftMemberCreate[]>([]);
   const [draftUpdates, setDraftUpdates] = useState<Record<string, MemberFormValues>>({});
   const [draftDeletes, setDraftDeletes] = useState<Set<string>>(new Set());
+  const [draftHydratedTeamId, setDraftHydratedTeamId] = useState<string | null>(null);
 
   // Modals
   const [modalMode, setModalMode] = useState<
@@ -73,6 +100,7 @@ export function CaptainView() {
   >(null);
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [submissionNote, setSubmissionNote] = useState('');
+  const [submitConfirmChecked, setSubmitConfirmChecked] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<
     | null
     | { kind: 'existing'; member: Member }
@@ -80,6 +108,19 @@ export function CaptainView() {
   >(null);
 
   const captainTeamIds = useMemo(() => new Set(profile?.captain_team_ids ?? []), [profile]);
+  const isControlled = Boolean(allUserTeams && onSelectTeamOverride);
+  const switcherTeams = isControlled ? allUserTeams! : internalTeams;
+  const teams = useMemo(
+    () => (isControlled ? allUserTeams!.filter((t) => captainTeamIds.has(t.id)) : internalTeams),
+    [isControlled, allUserTeams, captainTeamIds, internalTeams],
+  );
+  const selectedTeamId = isControlled ? (selectedTeamIdOverride ?? '') : internalSelectedTeamId;
+  const setSelectedTeamId = isControlled ? onSelectTeamOverride! : setInternalSelectedTeamId;
+
+  const getDraftStorageKey = useCallback(
+    (teamId: string) => (isPreviewMode || !teamId ? undefined : `mmk_captain_draft_${teamId}`),
+    [isPreviewMode],
+  );
 
   const refreshUnreadCounts = useCallback(async () => {
     try {
@@ -106,22 +147,63 @@ export function CaptainView() {
   );
 
   const loadTeams = useCallback(async () => {
+    if (isControlled) {
+      if (onRefreshTeams) await onRefreshTeams();
+      return;
+    }
     const allAccessible = isPreviewMode && previewData ? previewData.teams : await fetchTeams();
     const captainTeams = allAccessible.filter((t) => captainTeamIds.has(t.id));
-    setTeams(captainTeams);
-    setSelectedTeamId((prev) => {
+    setInternalTeams(captainTeams);
+    setInternalSelectedTeamId((prev) => {
       if (prev && captainTeams.some((t) => t.id === prev)) return prev;
       return captainTeams[0]?.id ?? '';
     });
-  }, [captainTeamIds, isPreviewMode, previewData]);
+  }, [isControlled, onRefreshTeams, captainTeamIds, isPreviewMode, previewData]);
 
-  const resetDraftFromTeam = useCallback((team: Team | undefined) => {
-    setDraftStatus(team?.status ?? 'Aktif');
-    setDraftContactNote(team?.contact_note ?? '');
-    setDraftCreates([]);
-    setDraftUpdates({});
-    setDraftDeletes(new Set());
-  }, []);
+  const resetDraftFromTeam = useCallback(
+    (team: Team | undefined, clearStorage = false) => {
+      if (clearStorage && team?.id) {
+        clearDraft(getDraftStorageKey(team.id));
+      }
+      setDraftName(team?.name ?? '');
+      setDraftStatus(team?.status ?? 'Aktif');
+      setDraftContactNote(team?.contact_note ?? '');
+      setDraftCreates([]);
+      setDraftUpdates({});
+      setDraftDeletes(new Set());
+      setSubmissionNote('');
+    },
+    [getDraftStorageKey],
+  );
+
+  const hydrateDraftForTeam = useCallback(
+    (team: Team | undefined, hasPendingRequest: boolean) => {
+      if (!team) {
+        resetDraftFromTeam(undefined);
+        setDraftHydratedTeamId(null);
+        return;
+      }
+      if (hasPendingRequest) {
+        resetDraftFromTeam(team, true);
+        setDraftHydratedTeamId(team.id);
+        return;
+      }
+      const saved = readDraft<CaptainPersistedDraft>(getDraftStorageKey(team.id));
+      if (saved) {
+        setDraftName(saved.draftName ?? team.name);
+        setDraftStatus(saved.draftStatus ?? team.status);
+        setDraftContactNote(saved.draftContactNote ?? team.contact_note ?? '');
+        setDraftCreates(Array.isArray(saved.draftCreates) ? saved.draftCreates : []);
+        setDraftUpdates(saved.draftUpdates && typeof saved.draftUpdates === 'object' ? saved.draftUpdates : {});
+        setDraftDeletes(new Set(Array.isArray(saved.draftDeletes) ? saved.draftDeletes : []));
+        setSubmissionNote(saved.submissionNote ?? '');
+      } else {
+        resetDraftFromTeam(team);
+      }
+      setDraftHydratedTeamId(team.id);
+    },
+    [getDraftStorageKey, resetDraftFromTeam],
+  );
 
   const loadTeamData = useCallback(
     async (teamId: string, teamObj?: Team) => {
@@ -142,7 +224,7 @@ export function CaptainView() {
           const pendingReq = await fetchTeamOpenRequest(teamId);
           setMembers(teamMembers);
           setOpenRequest(pendingReq);
-          resetDraftFromTeam(teamObj);
+          hydrateDraftForTeam(teamObj, Boolean(pendingReq));
           setError(null);
         } else {
           const [memberList, pendingReq] = await Promise.all([
@@ -151,7 +233,7 @@ export function CaptainView() {
           ]);
           setMembers(memberList);
           setOpenRequest(pendingReq);
-          resetDraftFromTeam(teamObj);
+          hydrateDraftForTeam(teamObj, Boolean(pendingReq));
           setError(null);
         }
       } catch (err) {
@@ -160,7 +242,7 @@ export function CaptainView() {
         setLoading(false);
       }
     },
-    [resetDraftFromTeam, isPreviewMode, previewData],
+    [hydrateDraftForTeam, isPreviewMode, previewData],
   );
 
   useEffect(() => {
@@ -236,10 +318,78 @@ export function CaptainView() {
   const teamInfoChanged = useMemo(() => {
     if (!currentTeam) return false;
     return (
+      draftName.trim() !== currentTeam.name.trim() ||
       draftStatus !== currentTeam.status ||
       draftContactNote.trim() !== (currentTeam.contact_note ?? '').trim()
     );
-  }, [currentTeam, draftStatus, draftContactNote]);
+  }, [currentTeam, draftName, draftStatus, draftContactNote]);
+
+  // Persist captain draft in sessionStorage so tab sleep/backgrounding never loses edits
+  useEffect(() => {
+    if (!currentTeam || isLocked || isPreviewMode || draftHydratedTeamId !== currentTeam.id) return;
+    const key = getDraftStorageKey(currentTeam.id);
+    if (!key) return;
+    const hasAnyChange =
+      teamInfoChanged ||
+      draftCreates.length > 0 ||
+      Object.keys(draftUpdates).length > 0 ||
+      draftDeletes.size > 0 ||
+      submissionNote.trim().length > 0;
+    if (hasAnyChange) {
+      writeDraft<CaptainPersistedDraft>(key, {
+        draftName,
+        draftStatus,
+        draftContactNote,
+        draftCreates,
+        draftUpdates,
+        draftDeletes: Array.from(draftDeletes),
+        submissionNote,
+      });
+    } else {
+      clearDraft(key);
+    }
+  }, [
+    currentTeam,
+    isLocked,
+    isPreviewMode,
+    draftHydratedTeamId,
+    getDraftStorageKey,
+    teamInfoChanged,
+    draftName,
+    draftStatus,
+    draftContactNote,
+    draftCreates,
+    draftUpdates,
+    draftDeletes,
+    submissionNote,
+  ]);
+
+  const draftSummaryLines = useMemo(() => {
+    if (!currentTeam) return [];
+    const lines: string[] = [];
+    if (draftName.trim() !== currentTeam.name.trim()) {
+      lines.push(`Takım Adı: ${currentTeam.name} → ${draftName.trim()}`);
+    }
+    if (draftStatus !== currentTeam.status) {
+      lines.push(`Takım Durumu: ${currentTeam.status} → ${draftStatus}`);
+    }
+    if (draftContactNote.trim() !== (currentTeam.contact_note ?? '').trim()) {
+      lines.push('İletişim / Durum Notu güncellendi');
+    }
+    for (const c of draftCreates) {
+      lines.push(`+ Yeni Üye: ${c.full_name} (${c.role})`);
+    }
+    for (const [id, vals] of Object.entries(draftUpdates)) {
+      if (draftDeletes.has(id)) continue;
+      const orig = members.find((m) => m.id === id);
+      lines.push(`✎ Üye Güncelleme: ${orig?.full_name ?? vals.full_name}`);
+    }
+    for (const id of draftDeletes) {
+      const orig = members.find((m) => m.id === id);
+      lines.push(`− Üye Çıkarma: ${orig?.full_name ?? id}`);
+    }
+    return lines;
+  }, [currentTeam, draftName, draftStatus, draftContactNote, draftCreates, draftUpdates, draftDeletes, members]);
 
   const totalDraftChanges = useMemo(() => {
     let n = teamInfoChanged ? 1 : 0;
@@ -252,8 +402,16 @@ export function CaptainView() {
   const handleSubmitForApproval = async () => {
     if (!currentTeam || isLocked || totalDraftChanges === 0) return;
 
+    if (!draftName.trim()) {
+      const msg = 'Takım adı boş bırakılamaz.';
+      setError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
     if (isPreviewMode) {
       setSubmitModalOpen(false);
+      setSubmitConfirmChecked(false);
       setSubmissionNote('');
       showToast(PREVIEW_SIMULATED_TOAST, 'info');
       return;
@@ -267,6 +425,7 @@ export function CaptainView() {
         action_type: 'update',
         target_id: currentTeam.id,
         after_data: {
+          name: draftName.trim(),
           status: draftStatus,
           contact_note: draftContactNote.trim(),
         },
@@ -318,7 +477,9 @@ export function CaptainView() {
       setSubmitting(true);
       setError(null);
       const res = await submitTeamChangeRequest(currentTeam.id, payloadItems, submissionNote);
+      clearDraft(getDraftStorageKey(currentTeam.id));
       setSubmitModalOpen(false);
+      setSubmitConfirmChecked(false);
       setSubmissionNote('');
       showToast(
         `Değişiklikleriniz ${res.primary_super_admin_name} onayına gönderildi.`,
@@ -337,11 +498,13 @@ export function CaptainView() {
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
       <Navbar
-        teamsForSwitcher={teams}
+        teamsForSwitcher={switcherTeams}
         selectedTeamId={selectedTeamId}
         onSelectTeam={(id) => {
           setSelectedTeamId(id);
         }}
+        teamRoleBadges={teamRoleBadges}
+        activeRoleOverride="captain"
       />
 
       <main className="flex-1 w-full mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-5">
@@ -427,7 +590,7 @@ export function CaptainView() {
                       {totalDraftChanges > 0 && (
                         <button
                           type="button"
-                          onClick={() => resetDraftFromTeam(currentTeam)}
+                          onClick={() => resetDraftFromTeam(currentTeam, true)}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
@@ -436,8 +599,11 @@ export function CaptainView() {
                       )}
                       <button
                         type="button"
-                        disabled={totalDraftChanges === 0 || submitting}
-                        onClick={() => setSubmitModalOpen(true)}
+                        disabled={totalDraftChanges === 0 || submitting || !draftName.trim()}
+                        onClick={() => {
+                          setSubmitConfirmChecked(false);
+                          setSubmitModalOpen(true);
+                        }}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
                       >
                         <Send className="h-3.5 w-3.5" />
@@ -448,6 +614,28 @@ export function CaptainView() {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Takım Adı (Taslak) <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      disabled={isLocked}
+                      value={draftName}
+                      onChange={(e) => setDraftName(e.target.value)}
+                      placeholder="Takım adı..."
+                      className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 disabled:opacity-60 dark:bg-slate-950 dark:text-white ${
+                        !draftName.trim()
+                          ? 'border-rose-400 focus:border-rose-500'
+                          : 'border-slate-300 dark:border-slate-700'
+                      }`}
+                    />
+                    {!draftName.trim() && (
+                      <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                        Takım adı boş bırakılamaz.
+                      </p>
+                    )}
+                  </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Takım Durumu (Taslak)
@@ -465,7 +653,7 @@ export function CaptainView() {
                       ))}
                     </select>
                   </div>
-                  <div className="md:col-span-2">
+                  <div>
                     <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                       İletişim / Durum Notu (Taslak)
                     </label>
@@ -717,6 +905,21 @@ export function CaptainView() {
                 onayına gönderilecektir. Talep sonuçlanana kadar bu takımda yeni düzenleme yapılamaz.
               </p>
 
+              {draftSummaryLines.length > 0 && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                  <div className="text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1.5">
+                    Değişiklik Özeti
+                  </div>
+                  <ul className="max-h-32 overflow-y-auto space-y-1 text-xs text-slate-700 dark:text-slate-300">
+                    {draftSummaryLines.map((line, idx) => (
+                      <li key={idx} className="truncate">
+                        • {line}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Süper Admin&apos;e not ekle (isteğe bağlı)
@@ -734,6 +937,18 @@ export function CaptainView() {
                 </div>
               </div>
 
+              <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={submitConfirmChecked}
+                  onChange={(e) => setSubmitConfirmChecked(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                />
+                <span>
+                  Yukarıdaki değişiklik özetini kontrol ettim ve Süper Admin onayına göndermek istiyorum.
+                </span>
+              </label>
+
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
@@ -745,9 +960,9 @@ export function CaptainView() {
                 </button>
                 <button
                   type="button"
-                  disabled={submitting}
+                  disabled={submitting || !submitConfirmChecked}
                   onClick={() => void handleSubmitForApproval()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
                 >
                   <Send className="h-3.5 w-3.5" />
                   {submitting ? 'Gönderiliyor...' : 'Onaya Gönder'}
@@ -789,6 +1004,7 @@ export function CaptainView() {
           canEditIsg={false}
           canEditTcNo={false}
           existingCaptainCountExcludingSelf={projectedCaptainCount}
+          draftKey={!isPreviewMode && currentTeam ? `mmk_member_form_cap_create_${currentTeam.id}` : undefined}
           onClose={() => setModalMode(null)}
           onSave={(vals) => {
             setDraftCreates((prev) => [
@@ -809,6 +1025,7 @@ export function CaptainView() {
             projectedCaptainCount -
             ((draftUpdates[modalMode.member.id]?.role ?? modalMode.member.role) === 'Takım Kaptanı' ? 1 : 0)
           }
+          draftKey={!isPreviewMode ? `mmk_member_form_cap_edit_${modalMode.member.id}` : undefined}
           onClose={() => setModalMode(null)}
           onSave={(vals) => {
             setDraftUpdates((prev) => ({ ...prev, [modalMode.member.id]: vals }));
@@ -825,6 +1042,7 @@ export function CaptainView() {
           existingCaptainCountExcludingSelf={
             projectedCaptainCount - (modalMode.draft.role === 'Takım Kaptanı' ? 1 : 0)
           }
+          draftKey={!isPreviewMode ? `mmk_member_form_cap_draft_${modalMode.draft.tempId}` : undefined}
           onClose={() => setModalMode(null)}
           onSave={(vals) => {
             setDraftCreates((prev) =>

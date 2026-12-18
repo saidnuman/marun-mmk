@@ -106,8 +106,8 @@ export function AdminContactFooter() {
                   <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
                   <span>
                     <strong className="text-slate-800 dark:text-slate-100">Hassas Bilgi Koruması:</strong>{' '}
-                    T.C. Kimlik No gibi hassas alanlar yetkisiz kişilerce kesinlikle görüntülenemez; normal üyeler
-                    yalnızca kendi kişisel detaylarını görebilir.
+                    Hassas kişisel verileriniz satır bazlı veritabanı güvenliği ile korunur; yetkisiz kişilerce
+                    kesinlikle görüntülenemez ve yalnızca kulüp içi yönetim amacıyla kullanılır.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">

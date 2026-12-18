@@ -1,11 +1,11 @@
-import type { FormerMember, Member, Team } from '../types/database';
+import type { AcademicTerm, FormerMember, Member, Team } from '../types/database';
 import {
   buildFormerMembersWorkbook,
   buildSingleTeamWorkbook,
   buildSummaryWorkbook,
   workbookToXlsxBlob,
 } from './exportExcel';
-import { saveAppSetting, updateTeam } from './api';
+import { updateAcademicTermDriveIds, updateTeam } from './api';
 
 declare global {
   interface Window {
@@ -27,10 +27,32 @@ declare global {
 
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
 let gisLoadedPromise: Promise<void> | null = null;
 let cachedAccessToken: string | null = null;
 let cachedTokenExpiresAt = 0;
+
+/**
+ * Tam Google Drive klasör URL'si yapıştırılsa bile saf klasör ID'sini otomatik ayıklar.
+ * Örn: https://drive.google.com/drive/folders/1AbCdEfGh?usp=sharing -> 1AbCdEfGh
+ */
+export function extractDriveFolderId(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+
+  const folderMatch = trimmed.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+  if (folderMatch?.[1]) {
+    return folderMatch[1];
+  }
+
+  const idParamMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (idParamMatch?.[1]) {
+    return idParamMatch[1];
+  }
+
+  return trimmed.replace(/^\/+|\/+$/g, '');
+}
 
 function loadGisScript(): Promise<void> {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
@@ -103,6 +125,71 @@ function sanitizeFileNamePart(name: string): string {
   return normalized || 'Takim';
 }
 
+function escapeDriveQueryValue(val: string): string {
+  return val.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+async function findOrCreateTermSubfolder(
+  accessToken: string,
+  termLabel: string,
+  rootFolderId?: string,
+): Promise<{ id: string; name: string; created: boolean }> {
+  const cleanRoot = rootFolderId ? extractDriveFolderId(rootFolderId) : '';
+  const queryParts = [
+    `mimeType='${FOLDER_MIME}'`,
+    `name='${escapeDriveQueryValue(termLabel)}'`,
+    'trashed=false',
+  ];
+  if (cleanRoot) {
+    queryParts.push(`'${escapeDriveQueryValue(cleanRoot)}' in parents`);
+  }
+
+  const searchUrl =
+    `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(queryParts.join(' and '))}` +
+    '&fields=files(id,name)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true';
+
+  const searchRes = await fetch(searchUrl, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (searchRes.ok) {
+    const searchData = (await searchRes.json()) as { files?: Array<{ id: string; name: string }> };
+    if (searchData.files && searchData.files.length > 0) {
+      return { id: searchData.files[0].id, name: searchData.files[0].name, created: false };
+    }
+  }
+
+  // Klasör yoksa oluştur
+  const metadata: Record<string, unknown> = {
+    name: termLabel,
+    mimeType: FOLDER_MIME,
+  };
+  if (cleanRoot) {
+    metadata.parents = [cleanRoot];
+  }
+
+  const createRes = await fetch(
+    'https://www.googleapis.com/drive/v3/files?fields=id,name&supportsAllDrives=true',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(metadata),
+    },
+  );
+
+  if (!createRes.ok) {
+    const errText = await createRes.text();
+    throw new Error(`Dönem alt klasörü oluşturulamadı (${termLabel}): ${createRes.status} ${errText}`);
+  }
+
+  const created = (await createRes.json()) as { id: string; name: string };
+  return { id: created.id, name: created.name, created: true };
+}
+
 async function createDriveXlsxFile(
   accessToken: string,
   fileName: string,
@@ -122,7 +209,7 @@ async function createDriveXlsxFile(
   form.append('file', blob);
 
   const res = await fetch(
-    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name',
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name&supportsAllDrives=true',
     {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -144,7 +231,7 @@ async function updateDriveXlsxFile(
   blob: Blob,
 ): Promise<{ id: string; name: string }> {
   const res = await fetch(
-    `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=media&fields=id,name`,
+    `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=media&fields=id,name&supportsAllDrives=true`,
     {
       method: 'PATCH',
       headers: {
@@ -171,12 +258,11 @@ export interface DriveSyncLogItem {
 }
 
 export async function syncAllToGoogleDrive(params: {
+  activeTerm: AcademicTerm;
   teams: Team[];
   allMembers: Member[];
   formerMembers: FormerMember[];
-  driveFolderId: string;
-  masterExcelDriveFileId: string;
-  formerMembersExcelDriveFileId: string;
+  rootDriveFolderId: string;
   onProgress: (log: DriveSyncLogItem) => void;
 }): Promise<DriveSyncLogItem[]> {
   const accessToken = await requestDriveAccessToken();
@@ -187,15 +273,34 @@ export async function syncAllToGoogleDrive(params: {
     params.onProgress(item);
   };
 
-  // 1) MMK_TAKIMLAR.xlsx (Ana Özet Dosyası)
+  // 0) Aktif dönem alt klasörünü çözümle veya oluştur (eski dönem klasörlerine dokunulmaz)
+  let termFolderId = params.activeTerm.drive_folder_id?.trim() || '';
+  if (!termFolderId) {
+    const folder = await findOrCreateTermSubfolder(
+      accessToken,
+      params.activeTerm.label,
+      params.rootDriveFolderId,
+    );
+    termFolderId = folder.id;
+    await updateAcademicTermDriveIds(params.activeTerm.id, {
+      drive_folder_id: termFolderId,
+    });
+    pushLog({
+      label: `Dönem Klasörü (${params.activeTerm.label})`,
+      fileName: folder.name,
+      action: folder.created ? 'created' : 'updated',
+    });
+  }
+
+  // 1) MMK_TAKIMLAR.xlsx (Aktif dönem alt klasöründe)
   try {
     const masterWb = buildSummaryWorkbook(params.teams, params.allMembers);
     const masterBlob = workbookToXlsxBlob(masterWb);
 
-    if (params.masterExcelDriveFileId.trim()) {
+    if (params.activeTerm.master_excel_drive_file_id?.trim()) {
       const updated = await updateDriveXlsxFile(
         accessToken,
-        params.masterExcelDriveFileId.trim(),
+        params.activeTerm.master_excel_drive_file_id.trim(),
         masterBlob,
       );
       pushLog({
@@ -208,9 +313,11 @@ export async function syncAllToGoogleDrive(params: {
         accessToken,
         'MMK_TAKIMLAR.xlsx',
         masterBlob,
-        params.driveFolderId,
+        termFolderId,
       );
-      await saveAppSetting('master_excel_drive_file_id', created.id);
+      await updateAcademicTermDriveIds(params.activeTerm.id, {
+        master_excel_drive_file_id: created.id,
+      });
       pushLog({
         label: 'Ana Özet Dosyası',
         fileName: created.name,
@@ -226,7 +333,7 @@ export async function syncAllToGoogleDrive(params: {
     });
   }
 
-  // 2) Her mevcut takım için ayrı .xlsx (T.C. Kimlik No dahil; silinen takımların Drive dosyalarına dokunulmaz)
+  // 2) Her aktif takım için ayrı .xlsx (T.C. Kimlik No dahil; aktif dönem alt klasöründe)
   const ts = formatTimestampForFilename();
 
   for (const team of params.teams) {
@@ -248,7 +355,7 @@ export async function syncAllToGoogleDrive(params: {
           accessToken,
           uniqueName,
           blob,
-          params.driveFolderId,
+          termFolderId,
         );
         await updateTeam(team.id, {
           drive_file_id: created.id,
@@ -270,15 +377,15 @@ export async function syncAllToGoogleDrive(params: {
     }
   }
 
-  // 3) eski_üyeler.xlsx (Eski Üyeler Arşivi — varsa üzerine güncelle, yoksa oluştur ve ID'sini kaydet)
+  // 3) eski_üyeler.xlsx (Aktif dönem alt klasöründe)
   try {
     const formerWb = buildFormerMembersWorkbook(params.formerMembers);
     const formerBlob = workbookToXlsxBlob(formerWb);
 
-    if (params.formerMembersExcelDriveFileId.trim()) {
+    if (params.activeTerm.former_members_excel_drive_file_id?.trim()) {
       const updated = await updateDriveXlsxFile(
         accessToken,
-        params.formerMembersExcelDriveFileId.trim(),
+        params.activeTerm.former_members_excel_drive_file_id.trim(),
         formerBlob,
       );
       pushLog({
@@ -291,9 +398,11 @@ export async function syncAllToGoogleDrive(params: {
         accessToken,
         'eski_üyeler.xlsx',
         formerBlob,
-        params.driveFolderId,
+        termFolderId,
       );
-      await saveAppSetting('former_members_excel_drive_file_id', created.id);
+      await updateAcademicTermDriveIds(params.activeTerm.id, {
+        former_members_excel_drive_file_id: created.id,
+      });
       pushLog({
         label: 'Eski Üyeler Arşivi',
         fileName: created.name,

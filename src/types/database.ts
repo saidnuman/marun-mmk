@@ -184,3 +184,54 @@ export interface DraftChangePayloadItem {
   target_id: string | null;
   after_data?: Record<string, unknown>;
 }
+
+export interface AcademicTerm {
+  id: string;
+  label: string;
+  start_year: number;
+  end_year: number;
+  is_active: boolean;
+  drive_folder_id: string | null;
+  master_excel_drive_file_id: string | null;
+  former_members_excel_drive_file_id: string | null;
+  created_at: string;
+  closed_at: string | null;
+}
+
+export interface TermSnapshotMember {
+  id: string;
+  full_name: string;
+  role: string;
+  phone: string | null;
+  email: string | null;
+  student_no: string | null;
+  department: string | null;
+  isg_status: boolean;
+  isg_form_link: string | null;
+  tc_no: string | null;
+  created_at: string;
+}
+
+export interface TermSnapshotTeam {
+  id: string;
+  name: string;
+  category: string;
+  status: TeamStatus;
+  contact_note: string | null;
+  drive_file_id: string | null;
+  drive_file_name: string | null;
+  member_count: number;
+  isg_completed_count: number;
+  captains: string[];
+  members: TermSnapshotMember[];
+}
+
+export interface TermSnapshot {
+  id: string;
+  term_id: string;
+  term_label: string;
+  teams_snapshot: TermSnapshotTeam[];
+  former_members_snapshot: FormerMember[];
+  created_at: string;
+  created_by_email: string;
+}

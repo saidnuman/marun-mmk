@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, AlertTriangle } from 'lucide-react';
 import { MEMBER_ROLE_GROUPS, type Member, type MemberRole } from '../types/database';
+import { clearDraft, readDraft, writeDraft } from '../lib/draftStorage';
 
 export interface MemberFormValues {
   full_name: string;
@@ -15,12 +16,24 @@ export interface MemberFormValues {
   tc_no?: string;
 }
 
+interface MemberFormDraft {
+  fullName: string;
+  role: MemberRole;
+  phone: string;
+  email: string;
+  studentNo: string;
+  department: string;
+  isgStatus: boolean;
+  isgFormLink: string;
+}
+
 interface MemberFormModalProps {
   title: string;
   initial?: Partial<Member>;
   canEditIsg: boolean;
   canEditTcNo?: boolean;
   existingCaptainCountExcludingSelf: number;
+  draftKey?: string;
   onClose: () => void;
   onSave: (values: MemberFormValues) => Promise<void> | void;
 }
@@ -34,20 +47,42 @@ export function MemberFormModal({
   canEditIsg,
   canEditTcNo = false,
   existingCaptainCountExcludingSelf,
+  draftKey,
   onClose,
   onSave,
 }: MemberFormModalProps) {
-  const [fullName, setFullName] = useState(initial?.full_name ?? '');
-  const [role, setRole] = useState<MemberRole>(initial?.role ?? 'Üye');
-  const [phone, setPhone] = useState(initial?.phone ?? '');
-  const [email, setEmail] = useState(initial?.email ?? '');
-  const [studentNo, setStudentNo] = useState(initial?.student_no ?? '');
-  const [department, setDepartment] = useState(initial?.department ?? '');
+  const savedDraft = readDraft<MemberFormDraft>(draftKey);
+  const [fullName, setFullName] = useState(savedDraft?.fullName ?? initial?.full_name ?? '');
+  const [role, setRole] = useState<MemberRole>(savedDraft?.role ?? initial?.role ?? 'Üye');
+  const [phone, setPhone] = useState(savedDraft?.phone ?? initial?.phone ?? '');
+  const [email, setEmail] = useState(savedDraft?.email ?? initial?.email ?? '');
+  const [studentNo, setStudentNo] = useState(savedDraft?.studentNo ?? initial?.student_no ?? '');
+  const [department, setDepartment] = useState(savedDraft?.department ?? initial?.department ?? '');
+  // Güvenlik: T.C. Kimlik No hiçbir zaman sessionStorage taslağına yazılmaz
   const [tcNo, setTcNo] = useState(canEditTcNo ? (initial?.tc_no ?? '') : '');
-  const [isgStatus, setIsgStatus] = useState(Boolean(initial?.isg_status));
-  const [isgFormLink, setIsgFormLink] = useState(initial?.isg_form_link ?? '');
+  const [isgStatus, setIsgStatus] = useState(savedDraft?.isgStatus ?? Boolean(initial?.isg_status));
+  const [isgFormLink, setIsgFormLink] = useState(savedDraft?.isgFormLink ?? initial?.isg_form_link ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!draftKey) return;
+    writeDraft<MemberFormDraft>(draftKey, {
+      fullName,
+      role,
+      phone,
+      email,
+      studentNo,
+      department,
+      isgStatus,
+      isgFormLink,
+    });
+  }, [draftKey, fullName, role, phone, email, studentNo, department, isgStatus, isgFormLink]);
+
+  const handleCancel = () => {
+    clearDraft(draftKey);
+    onClose();
+  };
 
   const isCaptainSelected = role === 'Takım Kaptanı';
   const captainLimitReached = isCaptainSelected && existingCaptainCountExcludingSelf >= 2;
@@ -98,6 +133,7 @@ export function MemberFormModal({
         payload.tc_no = tcNo.trim();
       }
       await onSave(payload);
+      clearDraft(draftKey);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kayıt sırasında hata oluştu.');
@@ -113,7 +149,7 @@ export function MemberFormModal({
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">{title}</h2>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCancel}
             className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
             <X className="h-4 w-4" />
@@ -278,7 +314,7 @@ export function MemberFormModal({
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleCancel}
               className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               İptal

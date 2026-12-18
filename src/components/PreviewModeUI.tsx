@@ -39,17 +39,22 @@ function buildPreviewTargets(teams: Team[], allMembers: Member[]): PreviewTarget
     const normEmail = (primaryRow.email ?? '').trim().toLowerCase();
 
     const captainTeamIds = Array.from(new Set(captainRows.map((r) => r.team_id)));
-    const memberTeamIds = isCaptain
-      ? captainTeamIds
-      : Array.from(new Set(rows.map((r) => r.team_id)));
+    const memberTeamIds = Array.from(new Set(rows.map((r) => r.team_id)));
+    const isHybrid = isCaptain && memberTeamIds.some((tid) => !captainTeamIds.includes(tid));
 
-    const relevantTeamIds = isCaptain ? captainTeamIds : memberTeamIds;
-    const teamNames = relevantTeamIds
-      .map((tid) => teamMap.get(tid)?.name)
+    const teamNames = memberTeamIds
+      .map((tid) => {
+        const name = teamMap.get(tid)?.name;
+        if (!name) return undefined;
+        if (isHybrid) {
+          return `${name} (${captainTeamIds.includes(tid) ? 'Kaptan' : 'Üye'})`;
+        }
+        return name;
+      })
       .filter((name): name is string => Boolean(name));
 
-    let roleDetailLabel = 'Takım Kaptanı';
-    let roleBadgeLabel = 'Takım Kaptanı';
+    let roleDetailLabel = isHybrid ? 'Hibrit (Kaptan + Üye)' : 'Takım Kaptanı';
+    let roleBadgeLabel = isHybrid ? 'Hibrit' : 'Takım Kaptanı';
 
     if (!isCaptain) {
       const uniqueRoles = Array.from(new Set(rows.map((r) => r.role)));

@@ -1,10 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { TEAM_STATUSES, type Team, type TeamStatus } from '../types/database';
+import { clearDraft, readDraft, writeDraft } from '../lib/draftStorage';
+
+interface TeamFormDraft {
+  name: string;
+  category: string;
+  status: TeamStatus;
+  contactNote: string;
+}
 
 interface TeamFormModalProps {
   title: string;
   initial?: Partial<Team>;
+  draftKey?: string;
   onClose: () => void;
   onSave: (values: {
     name: string;
@@ -14,13 +23,24 @@ interface TeamFormModalProps {
   }) => Promise<void>;
 }
 
-export function TeamFormModal({ title, initial, onClose, onSave }: TeamFormModalProps) {
-  const [name, setName] = useState(initial?.name ?? '');
-  const [category, setCategory] = useState(initial?.category ?? '');
-  const [status, setStatus] = useState<TeamStatus>(initial?.status ?? 'Aktif');
-  const [contactNote, setContactNote] = useState(initial?.contact_note ?? '');
+export function TeamFormModal({ title, initial, draftKey, onClose, onSave }: TeamFormModalProps) {
+  const savedDraft = readDraft<TeamFormDraft>(draftKey);
+  const [name, setName] = useState(savedDraft?.name ?? initial?.name ?? '');
+  const [category, setCategory] = useState(savedDraft?.category ?? initial?.category ?? '');
+  const [status, setStatus] = useState<TeamStatus>(savedDraft?.status ?? initial?.status ?? 'Aktif');
+  const [contactNote, setContactNote] = useState(savedDraft?.contactNote ?? initial?.contact_note ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!draftKey) return;
+    writeDraft<TeamFormDraft>(draftKey, { name, category, status, contactNote });
+  }, [draftKey, name, category, status, contactNote]);
+
+  const handleCancel = () => {
+    clearDraft(draftKey);
+    onClose();
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,6 +57,7 @@ export function TeamFormModal({ title, initial, onClose, onSave }: TeamFormModal
         status,
         contact_note: contactNote.trim(),
       });
+      clearDraft(draftKey);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Takım kaydedilemedi.');
@@ -52,7 +73,7 @@ export function TeamFormModal({ title, initial, onClose, onSave }: TeamFormModal
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">{title}</h2>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCancel}
             className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
             <X className="h-4 w-4" />
@@ -121,7 +142,7 @@ export function TeamFormModal({ title, initial, onClose, onSave }: TeamFormModal
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleCancel}
               className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               İptal

@@ -10,6 +10,8 @@ interface NavbarProps {
   teamsForSwitcher?: Team[];
   selectedTeamId?: string;
   onSelectTeam?: (teamId: string) => void;
+  teamRoleBadges?: Record<string, string>;
+  activeRoleOverride?: 'captain' | 'member';
 }
 
 export function Navbar({
@@ -19,14 +21,17 @@ export function Navbar({
   teamsForSwitcher,
   selectedTeamId,
   onSelectTeam,
+  teamRoleBadges,
+  activeRoleOverride,
 }: NavbarProps) {
   const { profile, realProfile, isPreviewMode, signOut } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
+  const effectiveRole = activeRoleOverride ?? profile?.role;
   const roleLabel =
-    profile?.role === 'super_admin'
+    effectiveRole === 'super_admin'
       ? 'Süper Admin'
-      : profile?.role === 'captain'
+      : effectiveRole === 'captain'
         ? 'Takım Kaptanı'
         : 'Üye (Salt Okunur)';
 
@@ -66,6 +71,7 @@ export function Navbar({
               {teamsForSwitcher.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
+                  {teamRoleBadges?.[t.id] ? ` (${teamRoleBadges[t.id]})` : ''}
                 </option>
               ))}
             </select>

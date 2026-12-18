@@ -5,8 +5,7 @@ import { ToastProvider } from './contexts/ToastContext';
 import { isSupabaseConfigured } from './lib/supabase';
 import { ConfigErrorScreen, LoginScreen, UnauthorizedScreen } from './components/AuthScreens';
 import { SuperAdminView } from './components/SuperAdminView';
-import { CaptainView } from './components/CaptainView';
-import { MemberView } from './components/MemberView';
+import { HybridUserView } from './components/HybridUserView';
 import { PreviewFloatingBadge } from './components/PreviewModeUI';
 
 function AppContent() {
@@ -39,18 +38,9 @@ function AppContent() {
     return <SuperAdminView />;
   }
 
-  if (profile.role === 'captain') {
-    return (
-      <>
-        <CaptainView key={previewTarget?.key ?? 'real-captain'} />
-        <PreviewFloatingBadge />
-      </>
-    );
-  }
-
   return (
     <>
-      <MemberView key={previewTarget?.key ?? 'real-member'} />
+      <HybridUserView key={previewTarget?.key ?? 'real-user'} />
       <PreviewFloatingBadge />
     </>
   );

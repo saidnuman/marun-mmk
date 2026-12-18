@@ -152,6 +152,36 @@ CREATE TABLE IF NOT EXISTS public.former_members (
   removed_by_email text NOT NULL
 );
 
+-- 2.10 Akademik Dönemler / Sezonlar (Yalnızca Süper Admin)
+CREATE TABLE IF NOT EXISTS public.academic_terms (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  label text NOT NULL UNIQUE CHECK (char_length(trim(label)) > 0),
+  start_year integer NOT NULL,
+  end_year integer NOT NULL CHECK (end_year = start_year + 1),
+  is_active boolean NOT NULL DEFAULT false,
+  drive_folder_id text,
+  master_excel_drive_file_id text,
+  former_members_excel_drive_file_id text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  closed_at timestamptz
+);
+
+-- 2.11 Kapanan Dönem Anlık Görüntüleri (Yalnızca Süper Admin — Salt Okunur Arşiv)
+CREATE TABLE IF NOT EXISTS public.term_snapshots (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  term_id uuid NOT NULL UNIQUE REFERENCES public.academic_terms(id) ON DELETE CASCADE,
+  term_label text NOT NULL,
+  teams_snapshot jsonb NOT NULL DEFAULT '[]'::jsonb,
+  former_members_snapshot jsonb NOT NULL DEFAULT '[]'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by_email text NOT NULL
+);
+
+-- Varsayılan ilk aktif dönem (2026-2027)
+INSERT INTO public.academic_terms (label, start_year, end_year, is_active)
+SELECT '2026-2027', 2026, 2027, true
+WHERE NOT EXISTS (SELECT 1 FROM public.academic_terms);
+
 -- ============================================================================
 -- 3. İNDEKSLER
 -- ============================================================================
@@ -168,6 +198,11 @@ CREATE INDEX IF NOT EXISTS idx_team_messages_unread_admin ON public.team_message
 CREATE INDEX IF NOT EXISTS idx_team_messages_unread_captain ON public.team_messages (team_id) WHERE read_by_captain = false;
 CREATE INDEX IF NOT EXISTS idx_former_members_left_at ON public.former_members (left_at DESC);
 CREATE INDEX IF NOT EXISTS idx_former_members_team_id ON public.former_members (team_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_academic_terms_single_active
+  ON public.academic_terms (is_active)
+  WHERE is_active = true;
+CREATE INDEX IF NOT EXISTS idx_academic_terms_start_year ON public.academic_terms (start_year DESC);
+CREATE INDEX IF NOT EXISTS idx_term_snapshots_created_at ON public.term_snapshots (created_at DESC);
 
 -- Bekleyen Talep Kilidi (Çakışma Önleme): Bir takım için aynı anda yalnızca 1 açık talep olabilir
 CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_change_request_per_team
@@ -376,6 +411,8 @@ ALTER TABLE public.change_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.change_request_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.former_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.academic_terms ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.term_snapshots ENABLE ROW LEVEL SECURITY;
 
 -- 6.1 super_admins: Sadece Süper Adminler okuyabilir, ekleyebilir ve (kendisi hariç) silebilir
 DROP POLICY IF EXISTS "super_admins_select" ON public.super_admins;
@@ -527,6 +564,20 @@ CREATE POLICY "former_members_admin_all" ON public.former_members
   USING (public.is_super_admin())
   WITH CHECK (public.is_super_admin());
 
+-- 6.11 academic_terms: Sadece Süper Admin
+DROP POLICY IF EXISTS "academic_terms_admin_all" ON public.academic_terms;
+CREATE POLICY "academic_terms_admin_all" ON public.academic_terms
+  FOR ALL TO authenticated
+  USING (public.is_super_admin())
+  WITH CHECK (public.is_super_admin());
+
+-- 6.12 term_snapshots: Sadece Süper Admin
+DROP POLICY IF EXISTS "term_snapshots_admin_all" ON public.term_snapshots;
+CREATE POLICY "term_snapshots_admin_all" ON public.term_snapshots
+  FOR ALL TO authenticated
+  USING (public.is_super_admin())
+  WITH CHECK (public.is_super_admin());
+
 -- ============================================================================
 -- 7. RPC FONKSİYONLARI (VERİTABANI KATMANI GÜVENLİK & ATOMİK İŞLEMLER)
 -- ============================================================================
@@ -582,7 +633,12 @@ BEGIN
     );
   END IF;
 
-  -- 2) Takım Kaptanı kontrolü
+  -- Tüm üye/kaptan olunan takımlar
+  SELECT array_agg(DISTINCT team_id) INTO v_member_teams
+  FROM public.members
+  WHERE lower(email) = v_email;
+
+  -- 2) Takım Kaptanı kontrolü (hibrit yetki dahil: üye olduğu tüm takımlar member_team_ids içinde döner)
   SELECT array_agg(DISTINCT team_id) INTO v_captain_teams
   FROM public.members
   WHERE lower(email) = v_email
@@ -600,16 +656,12 @@ BEGIN
       'email', v_email,
       'full_name', coalesce(v_full_name, v_email),
       'captain_team_ids', to_jsonb(v_captain_teams),
-      'member_team_ids', to_jsonb(v_captain_teams),
+      'member_team_ids', to_jsonb(coalesce(v_member_teams, v_captain_teams)),
       'primary_super_admin_name', coalesce(v_primary_admin_name, 'Süper Admin')
     );
   END IF;
 
   -- 3) Normal Üye / Birim Başkanı kontrolü (Salt Okunur)
-  SELECT array_agg(DISTINCT team_id) INTO v_member_teams
-  FROM public.members
-  WHERE lower(email) = v_email;
-
   IF v_member_teams IS NOT NULL AND array_length(v_member_teams, 1) > 0 THEN
     SELECT full_name INTO v_full_name
     FROM public.members
@@ -906,6 +958,7 @@ DECLARE
   v_before jsonb;
   v_existing_team public.teams%ROWTYPE;
   v_existing_member public.members%ROWTYPE;
+  v_new_team_name text;
   v_role_text text;
   v_new_email text;
   v_projected_captains integer;
@@ -972,17 +1025,28 @@ BEGIN
         RAISE EXCEPTION 'Takım bulunamadı.';
       END IF;
 
-      -- Kaptan yalnızca iletişim notu ve durum bilgisini düzenleyebilir
+      -- Kaptan takım adı, durum ve iletişim notunu düzenleyebilir
+      IF v_after ? 'name' THEN
+        v_new_team_name := trim(coalesce(v_after ->> 'name', ''));
+        IF v_new_team_name = '' THEN
+          RAISE EXCEPTION 'Takım adı boş bırakılamaz.';
+        END IF;
+      ELSE
+        v_new_team_name := v_existing_team.name;
+      END IF;
+
       IF v_after ? 'status' AND (v_after ->> 'status') NOT IN ('Aktif', 'Pasif', 'Belirsiz') THEN
         RAISE EXCEPTION 'Geçersiz takım durumu.';
       END IF;
 
       v_before := jsonb_build_object(
+        'name', v_existing_team.name,
         'status', v_existing_team.status,
         'contact_note', coalesce(v_existing_team.contact_note, '')
       );
 
       v_after := jsonb_build_object(
+        'name', v_new_team_name,
         'status', coalesce(v_after ->> 'status', v_existing_team.status),
         'contact_note', coalesce(v_after ->> 'contact_note', coalesce(v_existing_team.contact_note, ''))
       );
@@ -1237,6 +1301,11 @@ BEGIN
       IF v_item.entity_type = 'team' AND v_item.action_type = 'update' THEN
         UPDATE public.teams
         SET
+          name = CASE
+            WHEN v_item.after_data ? 'name' AND char_length(trim(coalesce(v_item.after_data ->> 'name', ''))) > 0
+              THEN trim(v_item.after_data ->> 'name')
+            ELSE name
+          END,
           status = coalesce(v_item.after_data ->> 'status', status),
           contact_note = CASE
             WHEN v_item.after_data ? 'contact_note' THEN NULLIF(trim(v_item.after_data ->> 'contact_note'), '')
@@ -1344,6 +1413,188 @@ BEGIN
     'approved_count', v_approved_count,
     'rejected_count', v_rejected_count,
     'closed', (v_pending_count = 0)
+  );
+END;
+$$;
+
+-- 7.5 Atomik Yeni Dönem Geçişi RPC'si (Sadece Süper Admin)
+CREATE OR REPLACE FUNCTION public.transition_to_new_academic_term(
+  p_next_label text,
+  p_reset_isg boolean DEFAULT true,
+  p_reset_team_status boolean DEFAULT true
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_admin_email text;
+  v_active_term public.academic_terms%ROWTYPE;
+  v_next_label text;
+  v_start_year integer;
+  v_end_year integer;
+  v_teams_snapshot jsonb;
+  v_former_snapshot jsonb;
+  v_snapshot_id uuid;
+  v_new_term public.academic_terms%ROWTYPE;
+BEGIN
+  IF NOT public.is_super_admin() THEN
+    RAISE EXCEPTION 'Yeni döneme geçiş yalnızca Süper Admin tarafından yapılabilir.';
+  END IF;
+
+  v_admin_email := public.current_user_email();
+  v_next_label := trim(coalesce(p_next_label, ''));
+
+  IF v_next_label !~ '^[0-9]{4}-[0-9]{4}$' THEN
+    RAISE EXCEPTION 'Yeni dönem adı YYYY-YYYY biçiminde olmalıdır (örn. 2027-2028).';
+  END IF;
+
+  v_start_year := split_part(v_next_label, '-', 1)::integer;
+  v_end_year := split_part(v_next_label, '-', 2)::integer;
+
+  IF v_end_year <> v_start_year + 1 THEN
+    RAISE EXCEPTION 'Dönem bitiş yılı, başlangıç yılından 1 fazla olmalıdır (örn. 2027-2028).';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.academic_terms WHERE label = v_next_label) THEN
+    RAISE EXCEPTION '"%" dönemi zaten kayıtlı.', v_next_label;
+  END IF;
+
+  SELECT * INTO v_active_term
+  FROM public.academic_terms
+  WHERE is_active = true
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Aktif dönem kaydı bulunamadı.';
+  END IF;
+
+  SELECT coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', t.id,
+        'name', t.name,
+        'category', t.category,
+        'status', t.status,
+        'contact_note', t.contact_note,
+        'drive_file_id', t.drive_file_id,
+        'drive_file_name', t.drive_file_name,
+        'member_count', coalesce(ms.member_count, 0),
+        'isg_completed_count', coalesce(ms.isg_completed_count, 0),
+        'captains', coalesce(ms.captains, '[]'::jsonb),
+        'members', coalesce(ms.members, '[]'::jsonb)
+      )
+      ORDER BY t.name ASC
+    ),
+    '[]'::jsonb
+  )
+  INTO v_teams_snapshot
+  FROM public.teams t
+  LEFT JOIN LATERAL (
+    SELECT
+      count(*)::integer AS member_count,
+      count(*) FILTER (WHERE m.isg_status = true)::integer AS isg_completed_count,
+      coalesce(
+        jsonb_agg(m.full_name ORDER BY m.full_name ASC)
+          FILTER (WHERE m.role = 'Takım Kaptanı'),
+        '[]'::jsonb
+      ) AS captains,
+      coalesce(
+        jsonb_agg(
+          jsonb_build_object(
+            'id', m.id,
+            'full_name', m.full_name,
+            'role', m.role::text,
+            'phone', m.phone,
+            'email', m.email,
+            'student_no', m.student_no,
+            'department', m.department,
+            'isg_status', m.isg_status,
+            'isg_form_link', m.isg_form_link,
+            'tc_no', mpi.tc_no,
+            'created_at', m.created_at
+          )
+          ORDER BY
+            CASE WHEN m.role = 'Takım Kaptanı' THEN 0 ELSE 1 END,
+            m.full_name ASC
+        ),
+        '[]'::jsonb
+      ) AS members
+    FROM public.members m
+    LEFT JOIN public.member_private_info mpi ON mpi.member_id = m.id
+    WHERE m.team_id = t.id
+  ) ms ON true;
+
+  SELECT coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', fm.id,
+        'full_name', fm.full_name,
+        'tc_no', fm.tc_no,
+        'role', fm.role,
+        'phone', fm.phone,
+        'email', fm.email,
+        'student_no', fm.student_no,
+        'department', fm.department,
+        'isg_status', fm.isg_status,
+        'isg_form_link', fm.isg_form_link,
+        'team_id', fm.team_id,
+        'team_name', fm.team_name,
+        'team_category', fm.team_category,
+        'joined_at', fm.joined_at,
+        'left_at', fm.left_at,
+        'removed_by_email', fm.removed_by_email
+      )
+      ORDER BY fm.left_at DESC
+    ),
+    '[]'::jsonb
+  )
+  INTO v_former_snapshot
+  FROM public.former_members fm;
+
+  INSERT INTO public.term_snapshots (
+    term_id,
+    term_label,
+    teams_snapshot,
+    former_members_snapshot,
+    created_by_email
+  ) VALUES (
+    v_active_term.id,
+    v_active_term.label,
+    v_teams_snapshot,
+    v_former_snapshot,
+    v_admin_email
+  )
+  RETURNING id INTO v_snapshot_id;
+
+  UPDATE public.academic_terms
+  SET is_active = false, closed_at = now()
+  WHERE id = v_active_term.id;
+
+  INSERT INTO public.academic_terms (label, start_year, end_year, is_active)
+  VALUES (v_next_label, v_start_year, v_end_year, true)
+  RETURNING * INTO v_new_term;
+
+  IF coalesce(p_reset_isg, true) THEN
+    UPDATE public.members
+    SET isg_status = false, isg_form_link = NULL;
+  END IF;
+
+  IF coalesce(p_reset_team_status, true) THEN
+    UPDATE public.teams
+    SET status = 'Belirsiz'
+    WHERE status = 'Aktif';
+  END IF;
+
+  UPDATE public.teams
+  SET drive_file_id = NULL, drive_file_name = NULL;
+
+  RETURN jsonb_build_object(
+    'closed_term_id', v_active_term.id,
+    'closed_term_label', v_active_term.label,
+    'snapshot_id', v_snapshot_id,
+    'new_term', to_jsonb(v_new_term)
   );
 END;
 $$;

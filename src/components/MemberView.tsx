@@ -7,24 +7,46 @@ import { Navbar } from './Navbar';
 import { IsgBadge, RoleBadge, TeamStatusBadge } from './StatusBadge';
 import { AdminContactFooter } from './AdminContactFooter';
 
-export function MemberView() {
+interface MemberViewProps {
+  teamsOverride?: Team[];
+  selectedTeamIdOverride?: string;
+  onSelectTeamOverride?: (teamId: string) => void;
+  teamRoleBadges?: Record<string, string>;
+}
+
+export function MemberView({
+  teamsOverride,
+  selectedTeamIdOverride,
+  onSelectTeamOverride,
+  teamRoleBadges,
+}: MemberViewProps = {}) {
   const { profile, isPreviewMode, previewTarget, previewData } = useAuth();
-  const [teams, setTeams] = useState<Team[]>([]);
-  const [selectedTeamId, setSelectedTeamId] = useState<string>('');
+  const [internalTeams, setInternalTeams] = useState<Team[]>([]);
+  const [internalSelectedTeamId, setInternalSelectedTeamId] = useState<string>('');
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const isControlled = Boolean(teamsOverride && onSelectTeamOverride);
+  const teams = isControlled ? teamsOverride! : internalTeams;
+  const selectedTeamId = isControlled ? (selectedTeamIdOverride ?? '') : internalSelectedTeamId;
+  const setSelectedTeamId = isControlled ? onSelectTeamOverride! : setInternalSelectedTeamId;
+
   const memberTeamIds = useMemo(() => new Set(profile?.member_team_ids ?? []), [profile]);
 
   useEffect(() => {
+    if (isControlled) {
+      if (!selectedTeamId) setLoading(false);
+      return;
+    }
+
     if (isPreviewMode && previewData) {
       const myTeams = previewData.teams.filter((t) => memberTeamIds.has(t.id));
-      setTeams(myTeams);
+      setInternalTeams(myTeams);
       if (myTeams.length > 0) {
-        setSelectedTeamId((prev) => (prev && myTeams.some((t) => t.id === prev) ? prev : myTeams[0].id));
+        setInternalSelectedTeamId((prev) => (prev && myTeams.some((t) => t.id === prev) ? prev : myTeams[0].id));
       } else {
-        setSelectedTeamId('');
+        setInternalSelectedTeamId('');
         setLoading(false);
       }
       return;
@@ -34,9 +56,9 @@ export function MemberView() {
     fetchTeams()
       .then((list) => {
         if (!active) return;
-        setTeams(list);
+        setInternalTeams(list);
         if (list.length > 0) {
-          setSelectedTeamId(list[0].id);
+          setInternalSelectedTeamId(list[0].id);
         } else {
           setLoading(false);
         }
@@ -49,7 +71,7 @@ export function MemberView() {
     return () => {
       active = false;
     };
-  }, [isPreviewMode, previewData, memberTeamIds]);
+  }, [isControlled, selectedTeamId, isPreviewMode, previewData, memberTeamIds]);
 
   useEffect(() => {
     if (!selectedTeamId) return;
@@ -120,6 +142,8 @@ export function MemberView() {
         teamsForSwitcher={teams}
         selectedTeamId={selectedTeamId}
         onSelectTeam={setSelectedTeamId}
+        teamRoleBadges={teamRoleBadges}
+        activeRoleOverride="member"
       />
 
       <main className="flex-1 w-full mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">

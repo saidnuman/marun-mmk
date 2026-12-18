@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
+  CalendarArrowUp,
+  CalendarClock,
   CloudUpload,
   Download,
   ExternalLink,
@@ -21,6 +23,7 @@ import {
   createTeam,
   deleteMemberAdmin,
   deleteTeam,
+  fetchAcademicTerms,
   fetchAllMembersAdmin,
   fetchAppSettings,
   fetchChangeRequestsAdmin,
@@ -28,6 +31,7 @@ import {
   fetchFormerMembers,
   fetchSuperAdmins,
   fetchTeams,
+  fetchTermSnapshots,
   fetchUnreadMessageCounts,
   updateMemberAdmin,
   updateTeam,
@@ -47,6 +51,7 @@ import { supabase } from '../lib/supabase';
 import { useToast } from '../contexts/ToastContext';
 import {
   TEAM_STATUSES,
+  type AcademicTerm,
   type ChangeRequest,
   type ClubNote,
   type FormerMember,
@@ -54,6 +59,7 @@ import {
   type SuperAdmin,
   type Team,
   type TeamStatus,
+  type TermSnapshot,
 } from '../types/database';
 import { Navbar } from './Navbar';
 import { IsgBadge, RoleBadge, TeamStatusBadge } from './StatusBadge';
@@ -70,8 +76,10 @@ import { MessagesTab } from './MessagesTab';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { AdminContactFooter } from './AdminContactFooter';
 import { PreviewPickerModal } from './PreviewModeUI';
+import { TermHistoryTab } from './TermHistoryTab';
+import { getSuggestedNextTermLabel, TermTransitionModal } from './TermTransitionModal';
 
-type AdminTab = 'overview' | 'teams' | 'former_members' | 'messages' | 'notes' | 'admins';
+type AdminTab = 'overview' | 'teams' | 'former_members' | 'messages' | 'notes' | 'terms' | 'admins';
 
 export function SuperAdminView() {
   const { showToast } = useToast();
@@ -85,6 +93,8 @@ export function SuperAdminView() {
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [changeRequests, setChangeRequests] = useState<ChangeRequest[]>([]);
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+  const [academicTerms, setAcademicTerms] = useState<AcademicTerm[]>([]);
+  const [termSnapshots, setTermSnapshots] = useState<TermSnapshot[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Filters & selection
@@ -105,6 +115,7 @@ export function SuperAdminView() {
   const [inspectingRequestId, setInspectingRequestId] = useState<string | null>(null);
   const [driveModalOpen, setDriveModalOpen] = useState(false);
   const [previewPickerOpen, setPreviewPickerOpen] = useState(false);
+  const [termTransitionOpen, setTermTransitionOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
@@ -133,6 +144,8 @@ export function SuperAdminView() {
         appSettings,
         reqList,
         msgUnread,
+        termList,
+        snapshotList,
       ] = await Promise.all([
         fetchTeams(),
         fetchAllMembersAdmin(),
@@ -142,6 +155,8 @@ export function SuperAdminView() {
         fetchAppSettings(),
         fetchChangeRequestsAdmin(),
         fetchUnreadMessageCounts('super_admin'),
+        fetchAcademicTerms().catch(() => [] as AcademicTerm[]),
+        fetchTermSnapshots().catch(() => [] as TermSnapshot[]),
       ]);
       setTeams(teamList);
       setAllMembers(memberList);
@@ -151,6 +166,8 @@ export function SuperAdminView() {
       setSettings(appSettings);
       setChangeRequests(reqList);
       setUnreadCounts(msgUnread);
+      setAcademicTerms(termList);
+      setTermSnapshots(snapshotList);
       setSelectedTeamId((prev) => {
         if (prev && teamList.some((t) => t.id === prev)) return prev;
         return teamList[0]?.id ?? '';
@@ -217,6 +234,19 @@ export function SuperAdminView() {
     document.addEventListener('mousedown', onClick);
     return () => document.removeEventListener('mousedown', onClick);
   }, []);
+
+  const activeTerm = useMemo(
+    () => academicTerms.find((t) => t.is_active) ?? null,
+    [academicTerms],
+  );
+
+  const isJuneTransitionReady = useMemo(() => {
+    if (!activeTerm) return false;
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth(); // 5 = Haziran (0-indexed)
+    return year > activeTerm.end_year || (year === activeTerm.end_year && month >= 5);
+  }, [activeTerm]);
 
   const pendingRequests = useMemo(
     () => changeRequests.filter((r) => r.resolved_at === null),
@@ -339,7 +369,28 @@ export function SuperAdminView() {
       />
 
       <main className="flex-1 w-full mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-5">
-        {/* Süper Admin Üst Sekme Çubuğu (v2 Sırası) */}
+        {/* 1 Haziran Dönem Geçişi Bildirim Çubuğu */}
+        {isJuneTransitionReady && activeTerm && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200">
+            <div className="flex items-center gap-2.5">
+              <CalendarArrowUp className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                Yeni döneme (<strong>{getSuggestedNextTermLabel(activeTerm)}</strong>) geçiş hazır. Aktif dönem:{' '}
+                <strong>{activeTerm.label}</strong>.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTermTransitionOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 cursor-pointer"
+            >
+              <CalendarArrowUp className="h-3.5 w-3.5" />
+              Yeni Döneme Geç
+            </button>
+          </div>
+        )}
+
+        {/* Süper Admin Üst Sekme Çubuğu */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
           <nav className="flex flex-wrap items-center gap-1.5">
             <button type="button" onClick={() => setActiveTab('overview')} className={tabBtnCls('overview')}>
@@ -371,6 +422,15 @@ export function SuperAdminView() {
               <StickyNote className="h-4 w-4" />
               Kulüp Notları ({clubNotes.length})
             </button>
+            <button type="button" onClick={() => setActiveTab('terms')} className={tabBtnCls('terms')}>
+              <CalendarClock className="h-4 w-4" />
+              Dönem Geçmişi
+              {activeTerm && (
+                <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800 dark:bg-sky-900/60 dark:text-sky-200">
+                  {activeTerm.label}
+                </span>
+              )}
+            </button>
             <button type="button" onClick={() => setActiveTab('admins')} className={tabBtnCls('admins')}>
               <Shield className="h-4 w-4" />
               Admin Yönetimi ({superAdmins.length})
@@ -397,7 +457,12 @@ export function SuperAdminView() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => void runExport(() => downloadSummaryPdf(teams, allMembers), 'Tüm Takımlar Özet PDF')}
+                      onClick={() =>
+                        void runExport(
+                          () => downloadSummaryPdf(teams, allMembers, activeTerm?.label),
+                          'Tüm Takımlar Özet PDF',
+                        )
+                      }
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                     >
                       <FileText className="h-3.5 w-3.5 text-rose-500 shrink-0" />
@@ -408,7 +473,7 @@ export function SuperAdminView() {
                         type="button"
                         onClick={() =>
                           void runExport(
-                            () => downloadTeamDetailedPdf(teams, allMembers, selectedTeam),
+                            () => downloadTeamDetailedPdf(teams, allMembers, selectedTeam, activeTerm?.label),
                             `${selectedTeam.name} Detaylı PDF`,
                           )
                         }
@@ -422,7 +487,7 @@ export function SuperAdminView() {
                       type="button"
                       onClick={() =>
                         void runExport(
-                          () => downloadTeamDetailedPdf(teams, allMembers),
+                          () => downloadTeamDetailedPdf(teams, allMembers, undefined, activeTerm?.label),
                           'Tüm Takımlar Sayfa Sayfa PDF',
                         )
                       }
@@ -434,7 +499,10 @@ export function SuperAdminView() {
                     <button
                       type="button"
                       onClick={() =>
-                        void runExport(() => downloadMissingIsgPdf(teams, allMembers), 'İSG Eksik Üyeler PDF')
+                        void runExport(
+                          () => downloadMissingIsgPdf(teams, allMembers, activeTerm?.label),
+                          'İSG Eksik Üyeler PDF',
+                        )
                       }
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                     >
@@ -543,6 +611,13 @@ export function SuperAdminView() {
           />
         ) : activeTab === 'notes' ? (
           <ClubNotesTab notes={clubNotes} onRefresh={loadAllData} />
+        ) : activeTab === 'terms' ? (
+          <TermHistoryTab
+            terms={academicTerms}
+            snapshots={termSnapshots}
+            activeTerm={activeTerm}
+            onOpenTransitionModal={() => setTermTransitionOpen(true)}
+          />
         ) : activeTab === 'admins' ? (
           <AdminManagementTab admins={superAdmins} onRefresh={loadAllData} />
         ) : (
@@ -846,6 +921,7 @@ export function SuperAdminView() {
       {teamModal?.mode === 'create' && (
         <TeamFormModal
           title="Yeni Takım Oluştur"
+          draftKey="mmk_admin_team_create"
           onClose={() => setTeamModal(null)}
           onSave={async (vals) => {
             const created = await createTeam(vals);
@@ -860,6 +936,7 @@ export function SuperAdminView() {
         <TeamFormModal
           title="Takım Bilgilerini Düzenle"
           initial={teamModal.team}
+          draftKey={`mmk_admin_team_edit_${teamModal.team.id}`}
           onClose={() => setTeamModal(null)}
           onSave={async (vals) => {
             await updateTeam(teamModal.team.id, vals);
@@ -875,6 +952,7 @@ export function SuperAdminView() {
           canEditIsg={true}
           canEditTcNo={true}
           existingCaptainCountExcludingSelf={selectedTeamCaptainCount}
+          draftKey={`mmk_admin_member_create_${memberModal.teamId}`}
           onClose={() => setMemberModal(null)}
           onSave={async (vals) => {
             await createMemberAdmin({
@@ -896,6 +974,7 @@ export function SuperAdminView() {
           existingCaptainCountExcludingSelf={
             selectedTeamCaptainCount - (memberModal.member.role === 'Takım Kaptanı' ? 1 : 0)
           }
+          draftKey={`mmk_admin_member_edit_${memberModal.member.id}`}
           onClose={() => setMemberModal(null)}
           onSave={async (vals) => {
             await updateMemberAdmin(memberModal.member.id, vals);
@@ -922,14 +1001,21 @@ export function SuperAdminView() {
 
       {driveModalOpen && (
         <DriveSyncModal
+          activeTerm={activeTerm}
           teams={teams}
           allMembers={allMembers}
           formerMembers={formerMembers}
           initialFolderId={settings.drive_folder_id || ''}
-          initialMasterFileId={settings.master_excel_drive_file_id || ''}
-          initialFormerMembersFileId={settings.former_members_excel_drive_file_id || ''}
           onClose={() => setDriveModalOpen(false)}
           onSyncComplete={loadAllData}
+        />
+      )}
+
+      {termTransitionOpen && activeTerm && (
+        <TermTransitionModal
+          activeTerm={activeTerm}
+          onClose={() => setTermTransitionOpen(false)}
+          onSuccess={loadAllData}
         />
       )}
 

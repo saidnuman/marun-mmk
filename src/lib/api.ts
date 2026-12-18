@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import type {
+  AcademicTerm,
   AccessProfile,
   ChangeRequest,
   ClubNote,
@@ -12,6 +13,7 @@ import type {
   Team,
   TeamMessage,
   TeamStatus,
+  TermSnapshot,
 } from '../types/database';
 
 export const PREVIEW_SIMULATED_TOAST =
@@ -458,4 +460,68 @@ export async function approveChangeRequestItems(
   });
   if (error) throw new Error(error.message);
   return data;
+}
+
+// Academic Terms & Term Snapshots (Super Admin only)
+export async function fetchAcademicTerms(): Promise<AcademicTerm[]> {
+  const { data, error } = await supabase
+    .from('academic_terms')
+    .select('*')
+    .order('start_year', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as AcademicTerm[];
+}
+
+export async function fetchTermSnapshots(): Promise<TermSnapshot[]> {
+  const { data, error } = await supabase
+    .from('term_snapshots')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as TermSnapshot[];
+}
+
+export async function updateAcademicTermDriveIds(
+  termId: string,
+  patch: Partial<
+    Pick<
+      AcademicTerm,
+      'drive_folder_id' | 'master_excel_drive_file_id' | 'former_members_excel_drive_file_id'
+    >
+  >,
+): Promise<AcademicTerm> {
+  assertNotPreviewMode();
+  const { data, error } = await supabase
+    .from('academic_terms')
+    .update(patch)
+    .eq('id', termId)
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as AcademicTerm;
+}
+
+export async function transitionToNewAcademicTerm(params: {
+  nextLabel: string;
+  resetIsg: boolean;
+  resetTeamStatus: boolean;
+}): Promise<{
+  closed_term_id: string;
+  closed_term_label: string;
+  snapshot_id: string;
+  new_term: AcademicTerm;
+}> {
+  assertNotPreviewMode();
+  const { data, error } = await supabase.rpc('transition_to_new_academic_term', {
+    p_next_label: params.nextLabel.trim(),
+    p_reset_isg: params.resetIsg,
+    p_reset_team_status: params.resetTeamStatus,
+  });
+  if (error) throw new Error(error.message);
+  return data as {
+    closed_term_id: string;
+    closed_term_label: string;
+    snapshot_id: string;
+    new_term: AcademicTerm;
+  };
 }

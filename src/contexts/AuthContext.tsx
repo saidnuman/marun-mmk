@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { getMyAccessProfile, setPreviewModeGuard } from '../lib/api';
@@ -49,6 +49,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [previewData, setPreviewData] = useState<PreviewDataSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const activeUserKeyRef = useRef<string | null>(null);
+
+  const getSessionUserKey = (s: Session | null): string | null => {
+    if (!s?.user) return null;
+    return `${s.user.id}:${(s.user.email ?? '').trim().toLowerCase()}`;
+  };
 
   const clearPreviewState = useCallback(() => {
     setPreviewModeGuard(false);
@@ -59,6 +65,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loadProfile = useCallback(
     async (currentSession: Session | null) => {
       if (!currentSession) {
+        activeUserKeyRef.current = null;
         clearPreviewState();
         setRealProfile(null);
         setLoading(false);
@@ -67,11 +74,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         setError(null);
         const accessProfile = await getMyAccessProfile();
+        activeUserKeyRef.current = getSessionUserKey(currentSession);
         setRealProfile(accessProfile);
         if (accessProfile.role !== 'super_admin') {
           clearPreviewState();
         }
       } catch (err) {
+        activeUserKeyRef.current = null;
         clearPreviewState();
         setError(err instanceof Error ? err.message : 'Rol bilgisi alınamadı.');
         setRealProfile(null);
@@ -110,9 +119,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
+
+      if (event === 'SIGNED_OUT' || !nextSession) {
+        activeUserKeyRef.current = null;
+        setSession(null);
+        clearPreviewState();
+        setRealProfile(null);
+        setLoading(false);
+        return;
+      }
+
+      const nextUserKey = getSessionUserKey(nextSession);
       setSession(nextSession);
+
+      // Aynı kullanıcı için TOKEN_REFRESHED veya sekmeye dönünce tekrar tetiklenen
+      // SIGNED_IN olaylarında loading=true yapma ve ana panel ağacını asla unmount etme.
+      if (nextUserKey && activeUserKeyRef.current === nextUserKey) {
+        return;
+      }
+
       setLoading(true);
       void loadProfile(nextSession);
     });
@@ -121,7 +148,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [loadProfile]);
+  }, [loadProfile, clearPreviewState]);
 
   const signInWithGoogle = useCallback(async () => {
     setError(null);
@@ -138,6 +165,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    activeUserKeyRef.current = null;
     clearPreviewState();
     await supabase.auth.signOut();
     setSession(null);

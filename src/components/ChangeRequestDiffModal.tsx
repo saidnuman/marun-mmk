@@ -3,8 +3,10 @@ import { Check, CheckCheck, X, XCircle, ArrowRight, MessageSquareText } from 'lu
 import { approveChangeRequestItems } from '../lib/api';
 import { useToast } from '../contexts/ToastContext';
 import type { ChangeRequest, ChangeRequestItem } from '../types/database';
+import { ConfirmModal } from './ConfirmDeleteModal';
 
 const FIELD_LABELS: Record<string, string> = {
+  name: 'Takım Adı',
   full_name: 'Ad-Soyad',
   role: 'Görev',
   phone: 'Telefon',
@@ -46,6 +48,7 @@ export function ChangeRequestDiffModal({ request, onClose, onResolved }: ChangeR
   const { showToast } = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pendingBatchDecision, setPendingBatchDecision] = useState<'approved' | 'rejected' | null>(null);
 
   const items = request.items ?? [];
   const pendingItems = items.filter((i) => i.item_status === 'pending');
@@ -74,9 +77,9 @@ export function ChangeRequestDiffModal({ request, onClose, onResolved }: ChangeR
     }
   };
 
-  const handleBatch = (decision: 'approved' | 'rejected') => {
+  const executeBatch = async (decision: 'approved' | 'rejected') => {
     if (pendingItems.length === 0) return;
-    void handleDecision(
+    await handleDecision(
       pendingItems.map((i) => ({ item_id: i.id, decision })),
       `batch-${decision}`,
     );
@@ -113,7 +116,7 @@ export function ChangeRequestDiffModal({ request, onClose, onResolved }: ChangeR
               <button
                 type="button"
                 disabled={busyId !== null}
-                onClick={() => handleBatch('rejected')}
+                onClick={() => setPendingBatchDecision('rejected')}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300 dark:hover:bg-rose-950/50 cursor-pointer"
               >
                 <XCircle className="h-3.5 w-3.5" />
@@ -122,7 +125,7 @@ export function ChangeRequestDiffModal({ request, onClose, onResolved }: ChangeR
               <button
                 type="button"
                 disabled={busyId !== null}
-                onClick={() => handleBatch('approved')}
+                onClick={() => setPendingBatchDecision('approved')}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
               >
                 <CheckCheck className="h-3.5 w-3.5" />
@@ -275,6 +278,30 @@ export function ChangeRequestDiffModal({ request, onClose, onResolved }: ChangeR
           })}
         </div>
       </div>
+
+      {pendingBatchDecision && (
+        <ConfirmModal
+          variant={pendingBatchDecision === 'approved' ? 'primary' : 'danger'}
+          title={
+            pendingBatchDecision === 'approved'
+              ? 'Tüm Değişiklikleri Onayla'
+              : 'Tüm Değişiklikleri Reddet'
+          }
+          description={
+            pendingBatchDecision === 'approved'
+              ? `${request.team?.name || 'Bu takım'} için bekleyen ${pendingItems.length} değişiklik kaleminin tamamını onaylayıp veritabanına uygulamak istediğinize emin misiniz?`
+              : `${request.team?.name || 'Bu takım'} için bekleyen ${pendingItems.length} değişiklik kaleminin tamamını reddetmek istediğinize emin misiniz?`
+          }
+          confirmLabel={pendingBatchDecision === 'approved' ? 'Evet, Tümünü Onayla' : 'Evet, Tümünü Reddet'}
+          requireCheckboxLabel={
+            pendingBatchDecision === 'approved'
+              ? 'Tüm kalemleri inceledim, onaylayıp uygulamak istiyorum.'
+              : 'Tüm bekleyen kalemleri reddetmek istiyorum.'
+          }
+          onClose={() => setPendingBatchDecision(null)}
+          onConfirm={() => executeBatch(pendingBatchDecision)}
+        />
+      )}
     </div>
   );
 }

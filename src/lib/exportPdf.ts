@@ -35,11 +35,14 @@ async function ensureTurkishFontsLoaded(doc: jsPDF): Promise<void> {
   doc.setFont('DejaVuSans', 'normal');
 }
 
-function addPdfHeader(doc: jsPDF, title: string, subtitle?: string) {
+function addPdfHeader(doc: jsPDF, title: string, subtitle?: string, termLabel?: string) {
   doc.setFont('DejaVuSans', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(15, 23, 42);
-  doc.text('Marmara Üniversitesi Mekatronik Kulübü (MMK)', 14, 15);
+  const headerMain = termLabel
+    ? `Marmara Üniversitesi Mekatronik Kulübü (MMK) — ${termLabel} Dönemi`
+    : 'Marmara Üniversitesi Mekatronik Kulübü (MMK)';
+  doc.text(headerMain, 14, 15);
 
   doc.setFont('DejaVuSans', 'bold');
   doc.setFontSize(11);
@@ -53,10 +56,10 @@ function addPdfHeader(doc: jsPDF, title: string, subtitle?: string) {
   doc.text(subtitle ? `${subtitle}  •  ${dateText}` : dateText, 14, 27.5);
 }
 
-export async function downloadSummaryPdf(teams: Team[], allMembers: Member[]) {
+export async function downloadSummaryPdf(teams: Team[], allMembers: Member[], termLabel?: string) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   await ensureTurkishFontsLoaded(doc);
-  addPdfHeader(doc, 'Tüm Takımlar Özet Raporu', `Toplam ${teams.length} Takım`);
+  addPdfHeader(doc, 'Tüm Takımlar Özet Raporu', `Toplam ${teams.length} Takım`, termLabel);
 
   const rows = computeTeamSummaryRows(teams, allMembers);
   autoTable(doc, {
@@ -95,6 +98,7 @@ export async function downloadTeamDetailedPdf(
   teams: Team[],
   allMembers: Member[],
   selectedTeam?: Team,
+  termLabel?: string,
 ) {
   const targetTeams = selectedTeam ? [selectedTeam] : teams;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
@@ -108,6 +112,7 @@ export async function downloadTeamDetailedPdf(
       doc,
       `Takım Üye ve İSG Listesi — ${team.name}`,
       `Kategori: ${team.category || '—'} | Durum: ${team.status} | Üye: ${teamMembers.length} | İSG: ${isgOk}/${teamMembers.length}`,
+      termLabel,
     );
 
     autoTable(doc, {
@@ -149,7 +154,7 @@ export async function downloadTeamDetailedPdf(
   doc.save(fileName);
 }
 
-export async function downloadMissingIsgPdf(teams: Team[], allMembers: Member[]) {
+export async function downloadMissingIsgPdf(teams: Team[], allMembers: Member[], termLabel?: string) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   await ensureTurkishFontsLoaded(doc);
 
@@ -162,7 +167,7 @@ export async function downloadMissingIsgPdf(teams: Team[], allMembers: Member[])
       return ta.localeCompare(tb, 'tr') || a.full_name.localeCompare(b.full_name, 'tr');
     });
 
-  addPdfHeader(doc, 'İSG Eksik Olan Üyeler Raporu', `Toplam ${missing.length} Üye`);
+  addPdfHeader(doc, 'İSG Eksik Olan Üyeler Raporu', `Toplam ${missing.length} Üye`, termLabel);
 
   autoTable(doc, {
     startY: 32,
