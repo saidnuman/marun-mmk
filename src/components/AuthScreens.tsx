@@ -40,18 +40,21 @@ export function LoginScreen() {
         {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
       </button>
 
+      
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-col items-center text-center">
-          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-900 text-sky-400 font-bold text-lg tracking-tight dark:bg-sky-500/15 dark:text-sky-400 dark:ring-1 dark:ring-sky-500/30">
-            MMK
-          </div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Marmara Üniversitesi Mekatronik Kulübü
-          </h1>
-          <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
-            Takım, Üye ve İSG Yönetim Paneli
-          </p>
-        </div>
+  <div className="flex flex-col items-center text-center">
+    <img
+      src={`${import.meta.env.BASE_URL}logo.png`}
+      alt="MMK Logo"
+      className="mb-4 h-16 w-16 rounded-xl object-contain"
+    />
+    <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+      Marmara Üniversitesi Mekatronik Mühendisliği Kulübü
+    </h1>
+    <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
+      Takım Koordine Yönetim Paneli
+    </p>
+  </div>
 
         <div className="mt-8">
           <button
