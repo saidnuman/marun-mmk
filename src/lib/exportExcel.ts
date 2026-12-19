@@ -188,57 +188,90 @@ export function buildMissingIsgWorkbook(teams: Team[], allMembers: Member[]): XL
   return wb;
 }
 
-export function buildFormerMembersWorkbook(formerMembers: FormerMember[]): XLSX.WorkBook {
-  const rows = formerMembers.map((fm, idx) => ({
-    'Sıra No': idx + 1,
-    'Ad-Soyad': fm.full_name,
-    'T.C. Kimlik No': fm.tc_no || '',
-    'E-posta': fm.email || '',
-    Telefon: fm.phone || '',
-    'Öğrenci No': fm.student_no || '',
-    Bölüm: fm.department || '',
-    'İSG Durumu': fm.isg_status ? 'Evet' : 'Hayır',
-    Takım: fm.team_name,
-    Görev: fm.role,
-    'Göreve Başlangıç Tarihi': formatDateTr(fm.joined_at),
-    'Ayrılış Tarihi': formatDateTr(fm.left_at),
-  }));
+const FORMER_MEMBER_HEADERS = [
+  'Sıra No',
+  'Ad-Soyad',
+  'T.C. Kimlik No',
+  'E-posta',
+  'Telefon',
+  'Öğrenci No',
+  'Bölüm',
+  'İSG Durumu',
+  'Takım',
+  'Görev',
+  'Dönem',
+  'Göreve Başlangıç Tarihi',
+  'Ayrılış Tarihi',
+];
 
+const FORMER_MEMBER_COLS = [
+  { wch: 8 },
+  { wch: 24 },
+  { wch: 15 },
+  { wch: 28 },
+  { wch: 16 },
+  { wch: 14 },
+  { wch: 26 },
+  { wch: 12 },
+  { wch: 22 },
+  { wch: 22 },
+  { wch: 14 },
+  { wch: 22 },
+  { wch: 16 },
+];
+
+export function buildFormerMembersWorkbook(
+  formerMembers: FormerMember[],
+  activeSeasonLabel?: string,
+): XLSX.WorkBook {
+  const grouped = new Map<string, FormerMember[]>();
+
+  for (const fm of formerMembers) {
+    const season = fm.season_name?.trim() || '2026-2027';
+    const list = grouped.get(season) ?? [];
+    list.push(fm);
+    grouped.set(season, list);
+  }
+
+  const normalizedActive = activeSeasonLabel?.trim();
+  if (normalizedActive && !grouped.has(normalizedActive)) {
+    grouped.set(normalizedActive, []);
+  }
+
+  if (grouped.size === 0) {
+    grouped.set(normalizedActive || '2026-2027', []);
+  }
+
+  const sortedSeasons = Array.from(grouped.keys()).sort((a, b) => a.localeCompare(b, 'tr'));
   const wb = XLSX.utils.book_new();
-  const ws =
-    rows.length > 0
-      ? XLSX.utils.json_to_sheet(rows)
-      : XLSX.utils.aoa_to_sheet([
-          [
-            'Sıra No',
-            'Ad-Soyad',
-            'T.C. Kimlik No',
-            'E-posta',
-            'Telefon',
-            'Öğrenci No',
-            'Bölüm',
-            'İSG Durumu',
-            'Takım',
-            'Görev',
-            'Göreve Başlangıç Tarihi',
-            'Ayrılış Tarihi',
-          ],
-        ]);
-  ws['!cols'] = [
-    { wch: 8 },
-    { wch: 24 },
-    { wch: 15 },
-    { wch: 28 },
-    { wch: 16 },
-    { wch: 14 },
-    { wch: 26 },
-    { wch: 12 },
-    { wch: 22 },
-    { wch: 22 },
-    { wch: 22 },
-    { wch: 16 },
-  ];
-  XLSX.utils.book_append_sheet(wb, ws, 'Eski Üyeler');
+  const usedSheetNames = new Set<string>();
+
+  for (const season of sortedSeasons) {
+    const list = grouped.get(season) ?? [];
+    const rows = list.map((fm, idx) => ({
+      'Sıra No': idx + 1,
+      'Ad-Soyad': fm.full_name,
+      'T.C. Kimlik No': fm.tc_no || '',
+      'E-posta': fm.email || '',
+      Telefon: fm.phone || '',
+      'Öğrenci No': fm.student_no || '',
+      Bölüm: fm.department || '',
+      'İSG Durumu': fm.isg_status ? 'Evet' : 'Hayır',
+      Takım: fm.team_name,
+      Görev: fm.role,
+      Dönem: season,
+      'Göreve Başlangıç Tarihi': formatDateTr(fm.joined_at),
+      'Ayrılış Tarihi': formatDateTr(fm.left_at),
+    }));
+
+    const ws =
+      rows.length > 0
+        ? XLSX.utils.json_to_sheet(rows)
+        : XLSX.utils.aoa_to_sheet([FORMER_MEMBER_HEADERS]);
+    ws['!cols'] = FORMER_MEMBER_COLS;
+    XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName(season, usedSheetNames));
+  }
+
   return wb;
 }
 
@@ -271,7 +304,10 @@ export function downloadMissingIsgExcel(teams: Team[], allMembers: Member[]) {
   XLSX.writeFile(wb, 'MMK_ISG_Eksik_Uyeler.xlsx');
 }
 
-export function downloadFormerMembersExcel(formerMembers: FormerMember[]) {
-  const wb = buildFormerMembersWorkbook(formerMembers);
-  XLSX.writeFile(wb, 'eski_üyeler.xlsx');
+export function downloadFormerMembersExcel(
+  formerMembers: FormerMember[],
+  activeSeasonLabel?: string,
+) {
+  const wb = buildFormerMembersWorkbook(formerMembers, activeSeasonLabel);
+  XLSX.writeFile(wb, 'eski_uyeler_tumdonem.xlsx');
 }

@@ -67,7 +67,7 @@ export function CaptainView({
   teamRoleBadges,
   onRefreshTeams,
 }: CaptainViewProps = {}) {
-  const { profile, isPreviewMode, previewData } = useAuth();
+  const { profile, realProfile, isPreviewMode, previewData } = useAuth();
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<CaptainTab>('team');
@@ -123,6 +123,11 @@ export function CaptainView({
   );
 
   const refreshUnreadCounts = useCallback(async () => {
+    // Kurucu dışındaki Süper Adminler önizleme modunda mesaj kutusuna erişemez
+    if (isPreviewMode && !realProfile?.is_founder) {
+      setUnreadCounts({});
+      return;
+    }
     try {
       const counts = await fetchUnreadMessageCounts('captain');
       if (isPreviewMode) {
@@ -139,7 +144,7 @@ export function CaptainView({
     } catch {
       // silent
     }
-  }, [isPreviewMode, captainTeamIds]);
+  }, [isPreviewMode, realProfile?.is_founder, captainTeamIds]);
 
   const totalUnreadMessages = useMemo(
     () => Object.values(unreadCounts).reduce((sum, n) => sum + n, 0),

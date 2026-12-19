@@ -9,7 +9,9 @@ export interface PreviewTarget {
   fullName: string;
   email: string;
   memberIds: string[];
-  effectiveRole: 'captain' | 'member';
+  effectiveRole: 'super_admin' | 'captain' | 'member';
+  isFounder?: boolean;
+  canManageAdmins?: boolean;
   roleBadgeLabel: string;
   roleDetailLabel: string;
   teamNames: string[];
@@ -179,11 +181,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const startPreview = useCallback(
     (target: PreviewTarget, data: PreviewDataSnapshot) => {
       if (realProfile?.role !== 'super_admin') return;
-      // Strip tc_no completely before storing in preview state
-      const sanitizedMembers: Member[] = data.members.map((m) => {
-        const { tc_no: _omitted, ...safe } = m;
-        return safe;
-      });
+      // Only Founder can preview another Super Admin
+      if (target.effectiveRole === 'super_admin' && !realProfile.is_founder) return;
+      // Strip tc_no completely when previewing non-super-admin roles
+      const sanitizedMembers: Member[] =
+        target.effectiveRole === 'super_admin'
+          ? data.members
+          : data.members.map((m) => {
+              const { tc_no: _omitted, ...safe } = m;
+              return safe;
+            });
       setPreviewModeGuard(true);
       setPreviewTarget(target);
       setPreviewData({
@@ -207,6 +214,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         role: previewTarget.effectiveRole,
         email: previewTarget.email,
         full_name: previewTarget.fullName,
+        is_founder: previewTarget.effectiveRole === 'super_admin' ? Boolean(previewTarget.isFounder) : false,
+        can_manage_admins:
+          previewTarget.effectiveRole === 'super_admin' ? Boolean(previewTarget.canManageAdmins) : false,
         captain_team_ids: previewTarget.captainTeamIds,
         member_team_ids: previewTarget.memberTeamIds,
         primary_super_admin_name: realProfile.primary_super_admin_name,

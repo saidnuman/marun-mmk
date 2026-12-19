@@ -109,9 +109,27 @@ export async function requestDriveAccessToken(): Promise<string> {
   });
 }
 
-function formatTimestampForFilename(date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}`;
+/**
+ * Aktif dönem etiketinden 2 haneli kısa dönem kodu üretir: "2026-2027" -> "26_27"
+ */
+export function getTermShortCode(termLabel: string): string {
+  const match = termLabel.trim().match(/^(\d{4})-(\d{4})$/);
+  if (match) {
+    return `${match[1].slice(-2)}_${match[2].slice(-2)}`;
+  }
+  return sanitizeFileNamePart(termLabel);
+}
+
+/**
+ * Çakışma önleyici 6 karakterlik benzersiz ek üretir (örn. a9f3c1)
+ */
+function generateUniqueSuffix(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(3);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return Math.random().toString(16).slice(2, 8).padEnd(6, '0');
 }
 
 function sanitizeFileNamePart(name: string): string {
@@ -273,7 +291,9 @@ export async function syncAllToGoogleDrive(params: {
     params.onProgress(item);
   };
 
-  // 0) Aktif dönem alt klasörünü çözümle veya oluştur (eski dönem klasörlerine dokunulmaz)
+  const termShortCode = getTermShortCode(params.activeTerm.label);
+
+  // 0a) Aktif dönem klasörünü çözümle veya oluştur (<root>/<YYYY-YYYY>/ — eski dönem klasörlerine dokunulmaz)
   let termFolderId = params.activeTerm.drive_folder_id?.trim() || '';
   if (!termFolderId) {
     const folder = await findOrCreateTermSubfolder(
@@ -292,7 +312,23 @@ export async function syncAllToGoogleDrive(params: {
     });
   }
 
-  // 1) MMK_TAKIMLAR.xlsx (Aktif dönem alt klasöründe)
+  // 0b) Dönem klasörü içinde Takimlar/ alt klasörünü çözümle veya oluştur (<YYYY-YYYY>/Takimlar/)
+  let teamsFolderId = params.activeTerm.teams_drive_folder_id?.trim() || '';
+  if (!teamsFolderId) {
+    const teamsFolder = await findOrCreateTermSubfolder(accessToken, 'Takimlar', termFolderId);
+    teamsFolderId = teamsFolder.id;
+    await updateAcademicTermDriveIds(params.activeTerm.id, {
+      teams_drive_folder_id: teamsFolderId,
+    });
+    pushLog({
+      label: `Takımlar Alt Klasörü (${params.activeTerm.label}/Takimlar)`,
+      fileName: teamsFolder.name,
+      action: teamsFolder.created ? 'created' : 'updated',
+    });
+  }
+
+  // 1) Genel Özet Dosyası: <YYYY-YYYY>/MMK_TAKIMLAR_<KK_KK>_<benzersiz_ek>.xlsx
+  const fallbackMasterName = `MMK_TAKIMLAR_${termShortCode}_${generateUniqueSuffix()}.xlsx`;
   try {
     const masterWb = buildSummaryWorkbook(params.teams, params.allMembers);
     const masterBlob = workbookToXlsxBlob(masterWb);
@@ -304,38 +340,84 @@ export async function syncAllToGoogleDrive(params: {
         masterBlob,
       );
       pushLog({
-        label: 'Ana Özet Dosyası',
-        fileName: updated.name || 'MMK_TAKIMLAR.xlsx',
+        label: 'Genel Özet Dosyası',
+        fileName: updated.name || params.activeTerm.master_excel_drive_file_name || fallbackMasterName,
         action: 'updated',
       });
     } else {
       const created = await createDriveXlsxFile(
         accessToken,
-        'MMK_TAKIMLAR.xlsx',
+        fallbackMasterName,
         masterBlob,
         termFolderId,
       );
       await updateAcademicTermDriveIds(params.activeTerm.id, {
         master_excel_drive_file_id: created.id,
+        master_excel_drive_file_name: created.name,
       });
       pushLog({
-        label: 'Ana Özet Dosyası',
+        label: 'Genel Özet Dosyası',
         fileName: created.name,
         action: 'created',
       });
     }
   } catch (err) {
     pushLog({
-      label: 'Ana Özet Dosyası',
-      fileName: 'MMK_TAKIMLAR.xlsx',
+      label: 'Genel Özet Dosyası',
+      fileName: params.activeTerm.master_excel_drive_file_name || fallbackMasterName,
       action: 'error',
       message: err instanceof Error ? err.message : 'Bilinmeyen hata',
     });
   }
 
-  // 2) Her aktif takım için ayrı .xlsx (T.C. Kimlik No dahil; aktif dönem alt klasöründe)
-  const ts = formatTimestampForFilename();
+  // 2) Eski Üyeler Dosyası (Tüm Dönemler Tek Dosyada, Dönem Bazlı Sayfalarla):
+  //    <YYYY-YYYY>/eski_uyeler_tumdonem_<benzersiz_ek>.xlsx
+  const fallbackFormerName = `eski_uyeler_tumdonem_${generateUniqueSuffix()}.xlsx`;
+  try {
+    const formerWb = buildFormerMembersWorkbook(params.formerMembers, params.activeTerm.label);
+    const formerBlob = workbookToXlsxBlob(formerWb);
 
+    if (params.activeTerm.former_members_excel_drive_file_id?.trim()) {
+      const updated = await updateDriveXlsxFile(
+        accessToken,
+        params.activeTerm.former_members_excel_drive_file_id.trim(),
+        formerBlob,
+      );
+      pushLog({
+        label: 'Eski Üyeler (Tüm Dönemler)',
+        fileName:
+          updated.name ||
+          params.activeTerm.former_members_excel_drive_file_name ||
+          fallbackFormerName,
+        action: 'updated',
+      });
+    } else {
+      const created = await createDriveXlsxFile(
+        accessToken,
+        fallbackFormerName,
+        formerBlob,
+        termFolderId,
+      );
+      await updateAcademicTermDriveIds(params.activeTerm.id, {
+        former_members_excel_drive_file_id: created.id,
+        former_members_excel_drive_file_name: created.name,
+      });
+      pushLog({
+        label: 'Eski Üyeler (Tüm Dönemler)',
+        fileName: created.name,
+        action: 'created',
+      });
+    }
+  } catch (err) {
+    pushLog({
+      label: 'Eski Üyeler (Tüm Dönemler)',
+      fileName: params.activeTerm.former_members_excel_drive_file_name || fallbackFormerName,
+      action: 'error',
+      message: err instanceof Error ? err.message : 'Bilinmeyen hata',
+    });
+  }
+
+  // 3) Takım Bazlı Dosyalar (<YYYY-YYYY>/Takimlar/<Takim_Adi>_<KK_KK>_<benzersiz_ek>.xlsx)
   for (const team of params.teams) {
     const teamMembers = params.allMembers.filter((m) => m.team_id === team.id);
     const wb = buildSingleTeamWorkbook(team, teamMembers);
@@ -346,16 +428,16 @@ export async function syncAllToGoogleDrive(params: {
         const updated = await updateDriveXlsxFile(accessToken, team.drive_file_id.trim(), blob);
         pushLog({
           label: team.name,
-          fileName: updated.name || team.drive_file_name || `${team.name}.xlsx`,
+          fileName: `Takimlar/${updated.name || team.drive_file_name || `${team.name}.xlsx`}`,
           action: 'updated',
         });
       } else {
-        const uniqueName = `${sanitizeFileNamePart(team.name)}_${ts}.xlsx`;
+        const uniqueName = `${sanitizeFileNamePart(team.name)}_${termShortCode}_${generateUniqueSuffix()}.xlsx`;
         const created = await createDriveXlsxFile(
           accessToken,
           uniqueName,
           blob,
-          termFolderId,
+          teamsFolderId,
         );
         await updateTeam(team.id, {
           drive_file_id: created.id,
@@ -363,59 +445,18 @@ export async function syncAllToGoogleDrive(params: {
         });
         pushLog({
           label: team.name,
-          fileName: created.name,
+          fileName: `Takimlar/${created.name}`,
           action: 'created',
         });
       }
     } catch (err) {
       pushLog({
         label: team.name,
-        fileName: team.drive_file_name || `${team.name}.xlsx`,
+        fileName: `Takimlar/${team.drive_file_name || `${team.name}.xlsx`}`,
         action: 'error',
         message: err instanceof Error ? err.message : 'Bilinmeyen hata',
       });
     }
-  }
-
-  // 3) eski_üyeler.xlsx (Aktif dönem alt klasöründe)
-  try {
-    const formerWb = buildFormerMembersWorkbook(params.formerMembers);
-    const formerBlob = workbookToXlsxBlob(formerWb);
-
-    if (params.activeTerm.former_members_excel_drive_file_id?.trim()) {
-      const updated = await updateDriveXlsxFile(
-        accessToken,
-        params.activeTerm.former_members_excel_drive_file_id.trim(),
-        formerBlob,
-      );
-      pushLog({
-        label: 'Eski Üyeler Arşivi',
-        fileName: updated.name || 'eski_üyeler.xlsx',
-        action: 'updated',
-      });
-    } else {
-      const created = await createDriveXlsxFile(
-        accessToken,
-        'eski_üyeler.xlsx',
-        formerBlob,
-        termFolderId,
-      );
-      await updateAcademicTermDriveIds(params.activeTerm.id, {
-        former_members_excel_drive_file_id: created.id,
-      });
-      pushLog({
-        label: 'Eski Üyeler Arşivi',
-        fileName: created.name,
-        action: 'created',
-      });
-    }
-  } catch (err) {
-    pushLog({
-      label: 'Eski Üyeler Arşivi',
-      fileName: 'eski_üyeler.xlsx',
-      action: 'error',
-      message: err instanceof Error ? err.message : 'Bilinmeyen hata',
-    });
   }
 
   return logs;

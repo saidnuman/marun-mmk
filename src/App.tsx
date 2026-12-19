@@ -35,7 +35,12 @@ function AppContent() {
   }
 
   if (profile.role === 'super_admin') {
-    return <SuperAdminView />;
+    return (
+      <>
+        <SuperAdminView key={previewTarget?.key ?? 'real-admin'} />
+        <PreviewFloatingBadge />
+      </>
+    );
   }
 
   return (

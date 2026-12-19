@@ -56,6 +56,8 @@ export interface AccessProfile {
   role: AccessRole;
   email: string;
   full_name: string;
+  is_founder?: boolean;
+  can_manage_admins?: boolean;
   captain_team_ids: string[];
   member_team_ids: string[];
   primary_super_admin_name: string;
@@ -65,12 +67,49 @@ export interface SuperAdmin {
   id: string;
   full_name: string;
   email: string;
+  is_founder: boolean;
+  can_manage_admins: boolean;
   created_at: string;
 }
 
 export interface SuperAdminContact {
   full_name: string;
   email: string;
+  is_founder: boolean;
+}
+
+export type AdminChangeActionType =
+  | 'add_admin'
+  | 'remove_admin'
+  | 'grant_full_admin'
+  | 'revoke_full_admin';
+
+export type AdminChangeRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface AdminChangeRequest {
+  id: string;
+  action_type: AdminChangeActionType;
+  target_email: string;
+  target_full_name: string;
+  requested_by_email: string;
+  requested_by_name: string;
+  note: string | null;
+  status: AdminChangeRequestStatus;
+  decided_by_email: string | null;
+  decided_by_name: string | null;
+  decided_at: string | null;
+  created_at: string;
+}
+
+export interface AdminAuditLog {
+  id: string;
+  event_type: string;
+  actor_email: string;
+  actor_name: string;
+  target_email: string | null;
+  target_name: string | null;
+  details: string | null;
+  created_at: string;
 }
 
 export interface Team {
@@ -117,6 +156,7 @@ export interface FormerMember {
   team_id: string | null;
   team_name: string;
   team_category: string;
+  season_name?: string;
   joined_at: string;
   left_at: string;
   removed_by_email: string;
@@ -128,6 +168,7 @@ export interface TeamMessage {
   sender_email: string;
   sender_name: string;
   sender_role: 'super_admin' | 'captain';
+  recipient_email: string | null;
   content: string;
   read_by_admin: boolean;
   read_by_captain: boolean;
@@ -192,8 +233,11 @@ export interface AcademicTerm {
   end_year: number;
   is_active: boolean;
   drive_folder_id: string | null;
+  teams_drive_folder_id?: string | null;
   master_excel_drive_file_id: string | null;
+  master_excel_drive_file_name?: string | null;
   former_members_excel_drive_file_id: string | null;
+  former_members_excel_drive_file_name?: string | null;
   created_at: string;
   closed_at: string | null;
 }

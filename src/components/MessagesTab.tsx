@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronUp, MessageSquare, Search, Send } from 'lucide-react';
+import { ChevronUp, Lock, MessageSquare, Search, Send } from 'lucide-react';
 import {
   PREVIEW_SIMULATED_TOAST,
+  fetchSuperAdminContacts,
   fetchTeamMessages,
   markTeamMessagesRead,
   sendTeamMessage,
@@ -9,7 +10,7 @@ import {
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import type { Team, TeamMessage } from '../types/database';
+import type { SuperAdminContact, Team, TeamMessage } from '../types/database';
 
 interface MessagesTabProps {
   teams: Team[];
@@ -29,8 +30,11 @@ export function MessagesTab({
   onUnreadChange,
   initialTeamId,
 }: MessagesTabProps) {
-  const { profile, isPreviewMode } = useAuth();
+  const { profile, realProfile, isPreviewMode } = useAuth();
   const { showToast } = useToast();
+
+  // Kurucu dışındaki tüm Süper Adminler önizleme modunda mesaj kutusuna erişemez
+  const isMessageBoxLocked = isPreviewMode && !realProfile?.is_founder;
 
   const [selectedTeamId, setSelectedTeamId] = useState<string>(initialTeamId || teams[0]?.id || '');
   const [teamSearch, setTeamSearch] = useState('');
@@ -40,9 +44,39 @@ export function MessagesTab({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [adminContacts, setAdminContacts] = useState<SuperAdminContact[]>([]);
+  const [recipientEmail, setRecipientEmail] = useState<string>('');
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isMessageBoxLocked) return;
+    let active = true;
+    fetchSuperAdminContacts()
+      .then((list) => {
+        if (active) setAdminContacts(list);
+      })
+      .catch(() => {
+        // silent fallback
+      });
+    return () => {
+      active = false;
+    };
+  }, [isMessageBoxLocked]);
+
+  const adminNameByEmail = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of adminContacts) {
+      map.set(c.email.toLowerCase(), c.full_name);
+    }
+    return map;
+  }, [adminContacts]);
+
+  const selectableRecipients = useMemo(() => {
+    const myEmail = (profile?.email ?? '').toLowerCase();
+    return adminContacts.filter((c) => c.email.toLowerCase() !== myEmail);
+  }, [adminContacts, profile?.email]);
 
   useEffect(() => {
     if (!selectedTeamId && teams.length > 0) {
@@ -62,7 +96,6 @@ export function MessagesTab({
         )
       : [...teams];
 
-    // Sort teams with unread messages first, then alphabetically
     return list.sort((a, b) => {
       const ua = unreadCounts[a.id] ?? 0;
       const ub = unreadCounts[b.id] ?? 0;
@@ -84,7 +117,7 @@ export function MessagesTab({
 
   const loadInitialMessages = useCallback(
     async (teamId: string) => {
-      if (!teamId) {
+      if (isMessageBoxLocked || !teamId) {
         setMessages([]);
         setHasMore(false);
         return;
@@ -108,18 +141,21 @@ export function MessagesTab({
         setLoading(false);
       }
     },
-    [isPreviewMode, onUnreadChange, scrollToBottom, showToast],
+    [isMessageBoxLocked, isPreviewMode, onUnreadChange, scrollToBottom, showToast],
   );
 
   useEffect(() => {
-    if (selectedTeamId) {
+    if (!isMessageBoxLocked && selectedTeamId) {
       void loadInitialMessages(selectedTeamId);
     }
-  }, [selectedTeamId, loadInitialMessages]);
+  }, [isMessageBoxLocked, selectedTeamId, loadInitialMessages]);
 
   // Realtime subscription for incoming messages in the currently open team channel
   useEffect(() => {
-    if (!selectedTeamId || isPreviewMode) return;
+    if (!selectedTeamId || isPreviewMode || isMessageBoxLocked) return;
+
+    const myEmail = (profile?.email ?? '').toLowerCase();
+    const isFounder = Boolean(profile?.is_founder);
 
     const channel = supabase
       .channel(`team-chat-${selectedTeamId}`)
@@ -133,6 +169,16 @@ export function MessagesTab({
         },
         (payload) => {
           const incoming = payload.new as TeamMessage;
+
+          // İstemci tarafı ek gizlilik filtresi (RLS'e ek güvenlik)
+          if (incoming.recipient_email) {
+            const rec = incoming.recipient_email.toLowerCase();
+            const snd = incoming.sender_email.toLowerCase();
+            if (!isFounder && rec !== myEmail && snd !== myEmail) {
+              return;
+            }
+          }
+
           setMessages((prev) => {
             if (prev.some((m) => m.id === incoming.id)) return prev;
             return [...prev, incoming];
@@ -153,10 +199,19 @@ export function MessagesTab({
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [selectedTeamId, viewerRole, onUnreadChange, scrollToBottom]);
+  }, [
+    selectedTeamId,
+    viewerRole,
+    isPreviewMode,
+    isMessageBoxLocked,
+    profile?.email,
+    profile?.is_founder,
+    onUnreadChange,
+    scrollToBottom,
+  ]);
 
   const handleLoadOlder = async () => {
-    if (!selectedTeamId || !hasMore || loadingOlder || messages.length === 0) return;
+    if (isMessageBoxLocked || !selectedTeamId || !hasMore || loadingOlder || messages.length === 0) return;
     const oldest = messages[0];
     const prevScrollHeight = scrollContainerRef.current?.scrollHeight ?? 0;
 
@@ -185,6 +240,7 @@ export function MessagesTab({
 
   const handleSend = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (isMessageBoxLocked) return;
     const content = draft.trim();
     if (!selectedTeamId || !content || sending) return;
     if (content.length > MAX_LENGTH) {
@@ -200,7 +256,7 @@ export function MessagesTab({
 
     try {
       setSending(true);
-      const sent = await sendTeamMessage(selectedTeamId, content);
+      const sent = await sendTeamMessage(selectedTeamId, content, recipientEmail || null);
       setDraft('');
       setMessages((prev) => (prev.some((m) => m.id === sent.id) ? prev : [...prev, sent]));
       scrollToBottom();
@@ -217,6 +273,22 @@ export function MessagesTab({
       void handleSend();
     }
   };
+
+  if (isMessageBoxLocked) {
+    return (
+      <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-10 text-center space-y-3 dark:border-amber-800/70 dark:bg-amber-950/30">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300">
+          <Lock className="h-5 w-5" />
+        </div>
+        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          Mesaj Kutusu Önizleme Modunda Kilitli
+        </h3>
+        <p className="mx-auto max-w-md text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          Gizlilik gereği önizleme modunda diğer kullanıcıların mesaj kutusuna erişilemez.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
@@ -286,9 +358,11 @@ export function MessagesTab({
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">{selectedTeam.name}</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {viewerRole === 'super_admin'
-                    ? 'Süper Admin ↔ Takım Kaptan(lar)ı sohbet kanalı (Yalnızca düz metin)'
-                    : 'Süper Admin ile doğrudan iletişim kanalı (Yalnızca düz metin)'}
+                  {isPreviewMode
+                    ? 'Önizleme Modu (Salt Okunur — Mesaj gönderilemez)'
+                    : viewerRole === 'super_admin'
+                      ? 'Süper Admin ↔ Takım Kaptan(lar)ı sohbet kanalı (Yalnızca düz metin)'
+                      : 'Süper Admin ile doğrudan iletişim kanalı (Yalnızca düz metin)'}
                 </p>
               </div>
             </div>
@@ -326,12 +400,21 @@ export function MessagesTab({
                     msg.sender_role === viewerRole &&
                     msg.sender_email.toLowerCase() === (profile?.email ?? '').toLowerCase();
                   const isSameSide = msg.sender_role === viewerRole;
+                  const privateRecipientLabel = msg.recipient_email
+                    ? adminNameByEmail.get(msg.recipient_email.toLowerCase()) || msg.recipient_email
+                    : null;
 
                   return (
                     <div
                       key={msg.id}
                       className={`flex flex-col ${isSameSide ? 'items-end' : 'items-start'}`}
                     >
+                      {privateRecipientLabel && (
+                        <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                          <Lock className="h-2.5 w-2.5" />
+                          Sadece {privateRecipientLabel} ile özel
+                        </div>
+                      )}
                       <div
                         className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm shadow-2xs ${
                           isSameSide
@@ -372,18 +455,53 @@ export function MessagesTab({
 
             <form
               onSubmit={handleSend}
-              className="border-t border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900"
+              className="border-t border-slate-200 bg-white p-3 space-y-2 dark:border-slate-800 dark:bg-slate-900"
             >
+              {/* Alıcı (Kime) Seçicisi */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <label
+                  htmlFor="message-recipient-select"
+                  className="font-semibold text-slate-600 dark:text-slate-300 shrink-0"
+                >
+                  Alıcı (Kime):
+                </label>
+                <select
+                  id="message-recipient-select"
+                  value={recipientEmail}
+                  disabled={isPreviewMode || sending}
+                  onChange={(e) => setRecipientEmail(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 focus:border-sky-500 focus:outline-none disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                >
+                  <option value="">Tüm Süper Adminler (Genel Takım Kanalı)</option>
+                  {selectableRecipients.map((admin) => (
+                    <option key={admin.email} value={admin.email}>
+                      {admin.full_name} {admin.is_founder ? '(Kurucu — Özel)' : '(Sadece Bu Admin)'}
+                    </option>
+                  ))}
+                </select>
+                {recipientEmail && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">
+                    <Lock className="h-3 w-3" />
+                    Özel Mesaj
+                  </span>
+                )}
+              </div>
+
               <div className="flex items-end gap-2">
                 <div className="flex-1">
                   <textarea
                     rows={2}
                     maxLength={MAX_LENGTH}
                     value={draft}
+                    disabled={isPreviewMode}
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder="Mesajınızı yazın... (Göndermek için Enter, alt satır için Shift+Enter)"
-                    className="w-full resize-none rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                    placeholder={
+                      isPreviewMode
+                        ? 'Önizleme modunda mesaj gönderilemez (salt okunur).'
+                        : 'Mesajınızı yazın... (Göndermek için Enter, alt satır için Shift+Enter)'
+                    }
+                    className="w-full resize-none rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   />
                   <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
                     <span>Yalnızca düz metin desteklenir.</span>
@@ -394,7 +512,7 @@ export function MessagesTab({
                 </div>
                 <button
                   type="submit"
-                  disabled={!draft.trim() || sending}
+                  disabled={isPreviewMode || !draft.trim() || sending}
                   className="mb-5 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
                 >
                   <Send className="h-3.5 w-3.5" />

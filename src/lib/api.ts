@@ -2,6 +2,8 @@ import { supabase } from './supabase';
 import type {
   AcademicTerm,
   AccessProfile,
+  AdminAuditLog,
+  AdminChangeRequest,
   ChangeRequest,
   ClubNote,
   DraftChangePayloadItem,
@@ -42,12 +44,13 @@ export async function getMyAccessProfile(): Promise<AccessProfile> {
   return data as AccessProfile;
 }
 
+export function invalidateSuperAdminContactsCache(): void {
+  cachedSuperAdminContacts = null;
+}
+
 export async function fetchSuperAdminContacts(): Promise<SuperAdminContact[]> {
   if (cachedSuperAdminContacts) {
     return cachedSuperAdminContacts;
-  }
-  if (previewModeActive) {
-    return [];
   }
   const { data, error } = await supabase.rpc('get_super_admin_contacts');
   if (error) throw new Error(error.message);
@@ -280,11 +283,16 @@ export async function fetchTeamMessages(
   };
 }
 
-export async function sendTeamMessage(teamId: string, content: string): Promise<TeamMessage> {
+export async function sendTeamMessage(
+  teamId: string,
+  content: string,
+  recipientEmail?: string | null,
+): Promise<TeamMessage> {
   assertNotPreviewMode();
   const { data, error } = await supabase.rpc('send_team_message', {
     p_team_id: teamId,
     p_content: content,
+    p_recipient_email: recipientEmail?.trim().toLowerCase() || null,
   });
   if (error) throw new Error(error.message);
   return data as TeamMessage;
@@ -357,34 +365,97 @@ export async function deleteClubNote(id: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
-// Super Admins Management (Super Admin only)
+// Super Admins Management (Super Admin only — v4 Hierarchy, Quotas, Approval Pool, Audit Log)
 export async function fetchSuperAdmins(): Promise<SuperAdmin[]> {
   const { data, error } = await supabase
     .from('super_admins')
     .select('*')
+    .order('is_founder', { ascending: false })
+    .order('can_manage_admins', { ascending: false })
     .order('created_at', { ascending: true });
   if (error) throw new Error(error.message);
   return (data ?? []) as SuperAdmin[];
 }
 
-export async function addSuperAdmin(fullName: string, email: string): Promise<SuperAdmin> {
+export async function adminAddSuperAdmin(params: {
+  fullName: string;
+  email: string;
+  canManageAdmins?: boolean;
+  note?: string | null;
+}): Promise<{ mode: 'applied' | 'requested'; admin?: SuperAdmin; request?: AdminChangeRequest }> {
   assertNotPreviewMode();
-  const { data, error } = await supabase
-    .from('super_admins')
-    .insert({
-      full_name: fullName.trim(),
-      email: email.trim().toLowerCase(),
-    })
-    .select()
-    .single();
+  const { data, error } = await supabase.rpc('admin_add_super_admin', {
+    p_full_name: params.fullName.trim(),
+    p_email: params.email.trim().toLowerCase(),
+    p_can_manage_admins: Boolean(params.canManageAdmins),
+    p_note: params.note?.trim() || null,
+  });
   if (error) throw new Error(error.message);
-  return data as SuperAdmin;
+  invalidateSuperAdminContactsCache();
+  return data as { mode: 'applied' | 'requested'; admin?: SuperAdmin; request?: AdminChangeRequest };
 }
 
-export async function deleteSuperAdmin(id: string): Promise<void> {
+export async function adminRemoveSuperAdmin(
+  adminId: string,
+  note?: string | null,
+): Promise<{ mode: 'applied' | 'requested'; removed_email?: string; request?: AdminChangeRequest }> {
   assertNotPreviewMode();
-  const { error } = await supabase.from('super_admins').delete().eq('id', id);
+  const { data, error } = await supabase.rpc('admin_remove_super_admin', {
+    p_admin_id: adminId,
+    p_note: note?.trim() || null,
+  });
   if (error) throw new Error(error.message);
+  invalidateSuperAdminContactsCache();
+  return data as { mode: 'applied' | 'requested'; removed_email?: string; request?: AdminChangeRequest };
+}
+
+export async function adminSetFullAdmin(
+  adminId: string,
+  canManageAdmins: boolean,
+  note?: string | null,
+): Promise<{ mode: 'applied' | 'requested'; admin?: SuperAdmin; request?: AdminChangeRequest }> {
+  assertNotPreviewMode();
+  const { data, error } = await supabase.rpc('admin_set_full_admin', {
+    p_admin_id: adminId,
+    p_can_manage_admins: canManageAdmins,
+    p_note: note?.trim() || null,
+  });
+  if (error) throw new Error(error.message);
+  invalidateSuperAdminContactsCache();
+  return data as { mode: 'applied' | 'requested'; admin?: SuperAdmin; request?: AdminChangeRequest };
+}
+
+export async function fetchAdminChangeRequests(): Promise<AdminChangeRequest[]> {
+  const { data, error } = await supabase
+    .from('admin_change_requests')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as AdminChangeRequest[];
+}
+
+export async function resolveAdminChangeRequest(
+  requestId: string,
+  decision: 'approved' | 'rejected',
+): Promise<AdminChangeRequest> {
+  assertNotPreviewMode();
+  const { data, error } = await supabase.rpc('resolve_admin_change_request', {
+    p_request_id: requestId,
+    p_decision: decision,
+  });
+  if (error) throw new Error(error.message);
+  invalidateSuperAdminContactsCache();
+  return data as AdminChangeRequest;
+}
+
+export async function fetchAdminAuditLogs(limit = 100): Promise<AdminAuditLog[]> {
+  const { data, error } = await supabase
+    .from('admin_audit_logs')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as AdminAuditLog[];
 }
 
 // App Settings (Super Admin only)
@@ -486,7 +557,12 @@ export async function updateAcademicTermDriveIds(
   patch: Partial<
     Pick<
       AcademicTerm,
-      'drive_folder_id' | 'master_excel_drive_file_id' | 'former_members_excel_drive_file_id'
+      | 'drive_folder_id'
+      | 'teams_drive_folder_id'
+      | 'master_excel_drive_file_id'
+      | 'master_excel_drive_file_name'
+      | 'former_members_excel_drive_file_id'
+      | 'former_members_excel_drive_file_name'
     >
   >,
 ): Promise<AcademicTerm> {

@@ -16,6 +16,7 @@ interface TermHistoryTabProps {
   terms: AcademicTerm[];
   snapshots: TermSnapshot[];
   activeTerm: AcademicTerm | null;
+  canManageTerms?: boolean;
   onOpenTransitionModal: () => void;
 }
 
@@ -23,6 +24,7 @@ export function TermHistoryTab({
   terms,
   snapshots,
   activeTerm,
+  canManageTerms = false,
   onOpenTransitionModal,
 }: TermHistoryTabProps) {
   const [selectedSnapshotId, setSelectedSnapshotId] = useState<string>(snapshots[0]?.id ?? '');
@@ -93,15 +95,17 @@ export function TermHistoryTab({
               <ExternalLink className="h-3 w-3" />
             </a>
           )}
-          <button
-            type="button"
-            disabled={!activeTerm}
-            onClick={onOpenTransitionModal}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
-          >
-            <CalendarArrowUp className="h-4 w-4" />
-            Yeni Döneme Geç
-          </button>
+          {canManageTerms && (
+            <button
+              type="button"
+              disabled={!activeTerm}
+              onClick={onOpenTransitionModal}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
+            >
+              <CalendarArrowUp className="h-4 w-4" />
+              Yeni Döneme Geç
+            </button>
+          )}
         </div>
       </div>
 

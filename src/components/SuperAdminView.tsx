@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Archive,
   CalendarArrowUp,
@@ -21,11 +22,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  PREVIEW_SIMULATED_TOAST,
   createMemberAdmin,
   createTeam,
   deleteMemberAdmin,
   deleteTeam,
   fetchAcademicTerms,
+  fetchAdminAuditLogs,
+  fetchAdminChangeRequests,
   fetchAllMembersAdmin,
   fetchAppSettings,
   fetchChangeRequestsAdmin,
@@ -50,10 +54,13 @@ import {
   downloadTeamDetailedPdf,
 } from '../lib/exportPdf';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import {
   TEAM_STATUSES,
   type AcademicTerm,
+  type AdminAuditLog,
+  type AdminChangeRequest,
   type ChangeRequest,
   type ClubNote,
   type FormerMember,
@@ -84,7 +91,10 @@ import { getSuggestedNextTermLabel, TermTransitionModal } from './TermTransition
 type AdminTab = 'overview' | 'teams' | 'former_members' | 'messages' | 'notes' | 'terms' | 'admins';
 
 export function SuperAdminView() {
+  const { profile, isPreviewMode } = useAuth();
   const { showToast } = useToast();
+
+  const canExportAndDrive = Boolean(profile?.is_founder || profile?.can_manage_admins);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [teams, setTeams] = useState<Team[]>([]);
@@ -92,6 +102,8 @@ export function SuperAdminView() {
   const [formerMembers, setFormerMembers] = useState<FormerMember[]>([]);
   const [clubNotes, setClubNotes] = useState<ClubNote[]>([]);
   const [superAdmins, setSuperAdmins] = useState<SuperAdmin[]>([]);
+  const [adminRequests, setAdminRequests] = useState<AdminChangeRequest[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [changeRequests, setChangeRequests] = useState<ChangeRequest[]>([]);
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
@@ -119,6 +131,12 @@ export function SuperAdminView() {
   const [previewPickerOpen, setPreviewPickerOpen] = useState(false);
   const [termTransitionOpen, setTermTransitionOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportMenuPos, setExportMenuPos] = useState<{ top: number; left: number; width: number }>({
+    top: 0,
+    left: 16,
+    width: 300,
+  });
+  const exportBtnRef = useRef<HTMLButtonElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
   // Inline team rename state (Super Admin)
@@ -149,6 +167,8 @@ export function SuperAdminView() {
         formerList,
         noteList,
         adminList,
+        adminReqList,
+        auditLogList,
         appSettings,
         reqList,
         msgUnread,
@@ -160,6 +180,8 @@ export function SuperAdminView() {
         fetchFormerMembers(),
         fetchClubNotes(),
         fetchSuperAdmins(),
+        fetchAdminChangeRequests().catch(() => [] as AdminChangeRequest[]),
+        fetchAdminAuditLogs().catch(() => [] as AdminAuditLog[]),
         fetchAppSettings(),
         fetchChangeRequestsAdmin(),
         fetchUnreadMessageCounts('super_admin'),
@@ -171,6 +193,8 @@ export function SuperAdminView() {
       setFormerMembers(formerList);
       setClubNotes(noteList);
       setSuperAdmins(adminList);
+      setAdminRequests(adminReqList);
+      setAuditLogs(auditLogList);
       setSettings(appSettings);
       setChangeRequests(reqList);
       setUnreadCounts(msgUnread);
@@ -189,8 +213,16 @@ export function SuperAdminView() {
 
   const refreshRequestsOnly = useCallback(async () => {
     try {
-      const reqList = await fetchChangeRequestsAdmin();
+      const [reqList, adminReqList, adminList, auditList] = await Promise.all([
+        fetchChangeRequestsAdmin(),
+        fetchAdminChangeRequests().catch(() => [] as AdminChangeRequest[]),
+        fetchSuperAdmins().catch(() => [] as SuperAdmin[]),
+        fetchAdminAuditLogs().catch(() => [] as AdminAuditLog[]),
+      ]);
       setChangeRequests(reqList);
+      setAdminRequests(adminReqList);
+      if (adminList.length > 0) setSuperAdmins(adminList);
+      setAuditLogs(auditList);
     } catch {
       // silent refresh failure
     }
@@ -220,6 +252,20 @@ export function SuperAdminView() {
       )
       .on(
         'postgres_changes',
+        { event: '*', schema: 'public', table: 'admin_change_requests' },
+        () => {
+          void refreshRequestsOnly();
+        },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'admin_audit_logs' },
+        () => {
+          void refreshRequestsOnly();
+        },
+      )
+      .on(
+        'postgres_changes',
         { event: '*', schema: 'public', table: 'team_messages' },
         () => {
           void refreshUnreadCounts();
@@ -232,16 +278,63 @@ export function SuperAdminView() {
     };
   }, [refreshRequestsOnly, refreshUnreadCounts]);
 
-  // Close export dropdown on outside click
+  // Viewport-aware Export dropdown positioning + outside click & Escape close
+  const updateExportMenuPosition = useCallback(() => {
+    const btn = exportBtnRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const padding = 16;
+    const menuWidth = Math.min(304, Math.max(240, window.innerWidth - padding * 2));
+    let left = rect.right - menuWidth;
+    if (left < padding) left = padding;
+    if (left + menuWidth > window.innerWidth - padding) {
+      left = Math.max(padding, window.innerWidth - menuWidth - padding);
+    }
+
+    const estimatedHeight = Math.min(460, window.innerHeight * 0.75);
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    let top = rect.bottom + 6;
+    if (spaceBelow < 240 && spaceAbove > spaceBelow) {
+      top = Math.max(12, rect.top - estimatedHeight - 6);
+    }
+
+    setExportMenuPos({ top, left, width: menuWidth });
+  }, []);
+
   useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+    if (!exportMenuOpen) return;
+    updateExportMenuPosition();
+
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        exportMenuRef.current &&
+        !exportMenuRef.current.contains(target) &&
+        exportBtnRef.current &&
+        !exportBtnRef.current.contains(target)
+      ) {
         setExportMenuOpen(false);
       }
     };
-    document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
-  }, []);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setExportMenuOpen(false);
+      }
+    };
+    const onReposition = () => updateExportMenuPosition();
+
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onReposition);
+    window.addEventListener('scroll', onReposition, true);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onReposition);
+      window.removeEventListener('scroll', onReposition, true);
+    };
+  }, [exportMenuOpen, updateExportMenuPosition]);
 
   const activeTerm = useMemo(
     () => academicTerms.find((t) => t.is_active) ?? null,
@@ -260,6 +353,32 @@ export function SuperAdminView() {
     () => changeRequests.filter((r) => r.resolved_at === null),
     [changeRequests],
   );
+
+  // Admin onay havuzu: Kurucu tüm talepleri görür; Tam Yetkili add_admin ve (Standart admin için) remove_admin görür
+  const visibleAdminRequestsForDrawer = useMemo(() => {
+    if (!profile) return [] as AdminChangeRequest[];
+    if (profile.is_founder) return adminRequests;
+    if (profile.can_manage_admins) {
+      const fullAdminEmails = new Set(
+        superAdmins.filter((a) => a.can_manage_admins || a.is_founder).map((a) => a.email.toLowerCase()),
+      );
+      return adminRequests.filter((r) => {
+        if (r.action_type === 'add_admin') return true;
+        if (r.action_type === 'remove_admin') {
+          return !fullAdminEmails.has(r.target_email.toLowerCase());
+        }
+        return false;
+      });
+    }
+    return [] as AdminChangeRequest[];
+  }, [adminRequests, profile, superAdmins]);
+
+  const pendingAdminRequestsCount = useMemo(
+    () => visibleAdminRequestsForDrawer.filter((r) => r.status === 'pending').length,
+    [visibleAdminRequestsForDrawer],
+  );
+
+  const totalPendingBadgeCount = pendingRequests.length + pendingAdminRequestsCount;
 
   const pendingTeamIds = useMemo(
     () => new Set(pendingRequests.map((r) => r.team_id)),
@@ -326,6 +445,12 @@ export function SuperAdminView() {
       setInlineNameError(null);
       return;
     }
+    if (isPreviewMode) {
+      setIsEditingTeamName(false);
+      setInlineNameError(null);
+      showToast(PREVIEW_SIMULATED_TOAST, 'info');
+      return;
+    }
     try {
       setSavingInlineName(true);
       await updateTeam(selectedTeam.id, { name: cleaned });
@@ -359,6 +484,10 @@ export function SuperAdminView() {
   );
 
   const confirmDeleteTeam = async (team: Team) => {
+    if (isPreviewMode) {
+      showToast(PREVIEW_SIMULATED_TOAST, 'info');
+      return;
+    }
     try {
       await deleteTeam(team.id);
       showToast(`"${team.name}" takımı silindi (Drive arşivi korundu).`, 'success');
@@ -369,6 +498,10 @@ export function SuperAdminView() {
   };
 
   const handleToggleIsg = async (member: Member) => {
+    if (isPreviewMode) {
+      showToast(PREVIEW_SIMULATED_TOAST, 'info');
+      return;
+    }
     try {
       const next = !Boolean(member.isg_status);
       await updateMemberAdmin(member.id, { isg_status: next });
@@ -382,6 +515,10 @@ export function SuperAdminView() {
   };
 
   const confirmDeleteMember = async (member: Member) => {
+    if (isPreviewMode) {
+      showToast(PREVIEW_SIMULATED_TOAST, 'info');
+      return;
+    }
     try {
       await deleteMemberAdmin(member.id);
       showToast(`${member.full_name} takımdan çıkarıldı ve Eski Üyeler arşivine aktarıldı.`, 'success');
@@ -411,14 +548,14 @@ export function SuperAdminView() {
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
       <Navbar
-        pendingCount={pendingRequests.length}
+        pendingCount={totalPendingBadgeCount}
         onOpenNotifications={() => setDrawerOpen(true)}
         onOpenPreviewPicker={() => setPreviewPickerOpen(true)}
       />
 
       <main className="flex-1 w-full mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-5">
-        {/* 1 Haziran Dönem Geçişi Bildirim Çubuğu */}
-        {isJuneTransitionReady && activeTerm && (
+        {/* 1 Haziran Dönem Geçişi Bildirim Çubuğu (Yalnızca Kurucu & Tam Yetkili) */}
+        {isJuneTransitionReady && activeTerm && canExportAndDrive && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200">
             <div className="flex items-center gap-2.5">
               <CalendarArrowUp className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -487,149 +624,183 @@ export function SuperAdminView() {
 
           {(activeTab === 'overview' || activeTab === 'teams') && (
             <div className="flex flex-wrap items-center gap-2">
-              {/* Dışa Aktar Menüsü */}
-              <div className="relative" ref={exportMenuRef}>
-                <button
-                  type="button"
-                  onClick={() => setExportMenuOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <Download className="h-4 w-4" />
-                  Dışa Aktar
-                </button>
-
-                {exportMenuOpen && (
-                  <div className="absolute right-0 mt-1.5 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl z-30 dark:border-slate-700 dark:bg-slate-900">
-                    <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase text-slate-400">
-                      PDF Raporları (T.C. Hariç)
-                    </div>
+              {canExportAndDrive && (
+                <>
+                  {/* Dışa Aktar Menüsü (Viewport-aware Fixed Portal) */}
+                  <div className="relative">
                     <button
+                      ref={exportBtnRef}
                       type="button"
-                      onClick={() =>
-                        void runExport(
-                          () => downloadSummaryPdf(teams, allMembers, activeTerm?.label),
-                          'Tüm Takımlar Özet PDF',
-                        )
-                      }
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                      onClick={() => setExportMenuOpen((v) => !v)}
+                      aria-expanded={exportMenuOpen}
+                      aria-haspopup="menu"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                     >
-                      <FileText className="h-3.5 w-3.5 text-rose-500 shrink-0" />
-                      Tüm Takımlar Özet Raporu (PDF)
-                    </button>
-                    {selectedTeam && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void runExport(
-                            () => downloadTeamDetailedPdf(teams, allMembers, selectedTeam, activeTerm?.label),
-                            `${selectedTeam.name} Detaylı PDF`,
-                          )
-                        }
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                      >
-                        <FileText className="h-3.5 w-3.5 text-rose-500 shrink-0" />
-                        Seçili Takım Üye &amp; İSG ({selectedTeam.name}) (PDF)
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void runExport(
-                          () => downloadTeamDetailedPdf(teams, allMembers, undefined, activeTerm?.label),
-                          'Tüm Takımlar Sayfa Sayfa PDF',
-                        )
-                      }
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <FileText className="h-3.5 w-3.5 text-rose-500 shrink-0" />
-                      Tüm Takımlar Sayfa Sayfa Liste (PDF)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void runExport(
-                          () => downloadMissingIsgPdf(teams, allMembers, activeTerm?.label),
-                          'İSG Eksik Üyeler PDF',
-                        )
-                      }
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <FileText className="h-3.5 w-3.5 text-rose-500 shrink-0" />
-                      İSG Eksik Olan Üyeler Raporu (PDF)
+                      <Download className="h-4 w-4" />
+                      Dışa Aktar
                     </button>
 
-                    <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
-                    <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase text-slate-400">
-                      Excel (.xlsx — T.C. Dahil)
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void runExport(() => downloadSummaryExcel(teams, allMembers), 'Tüm Takımlar Özet Excel')}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                      Tüm Takımlar Özet Raporu (.xlsx)
-                    </button>
-                    {selectedTeam && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void runExport(
-                            () => downloadTeamDetailedExcel(teams, allMembers, selectedTeam),
-                            `${selectedTeam.name} Detaylı Excel`,
-                          )
-                        }
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                      >
-                        <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                        Seçili Takım Üye &amp; İSG ({selectedTeam.name}) (.xlsx)
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void runExport(
-                          () => downloadTeamDetailedExcel(teams, allMembers),
-                          'Tüm Takımlar Detaylı Excel',
-                        )
-                      }
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                      Tüm Takımlar Detaylı Liste (.xlsx)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void runExport(() => downloadMissingIsgExcel(teams, allMembers), 'İSG Eksik Üyeler Excel')
-                      }
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                      İSG Eksik Olan Üyeler Raporu (.xlsx)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void runExport(() => downloadFormerMembersExcel(formerMembers), 'Eski Üyeler Excel')
-                      }
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                      Eski Üyeler Arşivi (eski_üyeler.xlsx)
-                    </button>
+                    {exportMenuOpen &&
+                      createPortal(
+                        <div
+                          ref={exportMenuRef}
+                          role="menu"
+                          style={{
+                            position: 'fixed',
+                            top: exportMenuPos.top,
+                            left: exportMenuPos.left,
+                            width: exportMenuPos.width,
+                          }}
+                          className="z-50 max-h-[75vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+                        >
+                          <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase text-slate-400">
+                            PDF Raporları (T.C. Hariç)
+                          </div>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() =>
+                              void runExport(
+                                () => downloadSummaryPdf(teams, allMembers, activeTerm?.label),
+                                'Tüm Takımlar Özet PDF',
+                              )
+                            }
+                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <FileText className="mt-0.5 h-3.5 w-3.5 text-rose-500 shrink-0" />
+                            <span>Tüm Takımlar Özet Raporu (PDF)</span>
+                          </button>
+                          {selectedTeam && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() =>
+                                void runExport(
+                                  () =>
+                                    downloadTeamDetailedPdf(teams, allMembers, selectedTeam, activeTerm?.label),
+                                  `${selectedTeam.name} Detaylı PDF`,
+                                )
+                              }
+                              className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <FileText className="mt-0.5 h-3.5 w-3.5 text-rose-500 shrink-0" />
+                              <span>Seçili Takım Üye &amp; İSG ({selectedTeam.name}) (PDF)</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() =>
+                              void runExport(
+                                () => downloadTeamDetailedPdf(teams, allMembers, undefined, activeTerm?.label),
+                                'Tüm Takımlar Sayfa Sayfa PDF',
+                              )
+                            }
+                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <FileText className="mt-0.5 h-3.5 w-3.5 text-rose-500 shrink-0" />
+                            <span>Tüm Takımlar Sayfa Sayfa Liste (PDF)</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() =>
+                              void runExport(
+                                () => downloadMissingIsgPdf(teams, allMembers, activeTerm?.label),
+                                'İSG Eksik Üyeler PDF',
+                              )
+                            }
+                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <FileText className="mt-0.5 h-3.5 w-3.5 text-rose-500 shrink-0" />
+                            <span>İSG Eksik Olan Üyeler Raporu (PDF)</span>
+                          </button>
+
+                          <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+                          <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase text-slate-400">
+                            Excel (.xlsx — T.C. Dahil)
+                          </div>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() =>
+                              void runExport(() => downloadSummaryExcel(teams, allMembers), 'Tüm Takımlar Özet Excel')
+                            }
+                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <FileSpreadsheet className="mt-0.5 h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                            <span>Tüm Takımlar Özet Raporu (.xlsx)</span>
+                          </button>
+                          {selectedTeam && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() =>
+                                void runExport(
+                                  () => downloadTeamDetailedExcel(teams, allMembers, selectedTeam),
+                                  `${selectedTeam.name} Detaylı Excel`,
+                                )
+                              }
+                              className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <FileSpreadsheet className="mt-0.5 h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                              <span>Seçili Takım Üye &amp; İSG ({selectedTeam.name}) (.xlsx)</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() =>
+                              void runExport(
+                                () => downloadTeamDetailedExcel(teams, allMembers),
+                                'Tüm Takımlar Detaylı Excel',
+                              )
+                            }
+                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <FileSpreadsheet className="mt-0.5 h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                            <span>Tüm Takımlar Detaylı Liste (.xlsx)</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() =>
+                              void runExport(() => downloadMissingIsgExcel(teams, allMembers), 'İSG Eksik Üyeler Excel')
+                            }
+                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <FileSpreadsheet className="mt-0.5 h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                            <span>İSG Eksik Olan Üyeler Raporu (.xlsx)</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() =>
+                              void runExport(
+                                () => downloadFormerMembersExcel(formerMembers, activeTerm?.label),
+                                'Eski Üyeler Excel',
+                              )
+                            }
+                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <FileSpreadsheet className="mt-0.5 h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                            <span>Eski Üyeler Arşivi (eski_uyeler_tumdonem.xlsx)</span>
+                          </button>
+                        </div>,
+                        document.body,
+                      )}
                   </div>
-                )}
-              </div>
 
-              <button
-                type="button"
-                onClick={() => setDriveModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60 cursor-pointer"
-              >
-                <CloudUpload className="h-4 w-4" />
-                Drive Güncelle
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => setDriveModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60 cursor-pointer"
+                  >
+                    <CloudUpload className="h-4 w-4" />
+                    Drive Güncelle
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"
@@ -648,7 +819,11 @@ export function SuperAdminView() {
             Veriler yükleniyor...
           </div>
         ) : activeTab === 'former_members' ? (
-          <FormerMembersTab formerMembers={formerMembers} />
+          <FormerMembersTab
+            formerMembers={formerMembers}
+            activeSeasonLabel={activeTerm?.label}
+            canExport={canExportAndDrive}
+          />
         ) : activeTab === 'messages' ? (
           <MessagesTab
             teams={teams}
@@ -664,10 +839,16 @@ export function SuperAdminView() {
             terms={academicTerms}
             snapshots={termSnapshots}
             activeTerm={activeTerm}
+            canManageTerms={canExportAndDrive}
             onOpenTransitionModal={() => setTermTransitionOpen(true)}
           />
         ) : activeTab === 'admins' ? (
-          <AdminManagementTab admins={superAdmins} onRefresh={loadAllData} />
+          <AdminManagementTab
+            admins={superAdmins}
+            auditLogs={auditLogs}
+            adminRequests={adminRequests}
+            onRefresh={loadAllData}
+          />
         ) : (
           <div className="space-y-4">
             {/* Arama & Filtre Çubuğu (Hem Genel Özet hem Takımlar & Üyeler için ortak) */}
@@ -1106,8 +1287,10 @@ export function SuperAdminView() {
       <NotificationsDrawer
         open={drawerOpen}
         requests={changeRequests}
+        adminRequests={visibleAdminRequestsForDrawer}
         onClose={() => setDrawerOpen(false)}
         onInspect={(req) => setInspectingRequestId(req.id)}
+        onRefresh={loadAllData}
       />
 
       {inspectingRequest && (
@@ -1118,7 +1301,7 @@ export function SuperAdminView() {
         />
       )}
 
-      {driveModalOpen && (
+      {driveModalOpen && canExportAndDrive && (
         <DriveSyncModal
           activeTerm={activeTerm}
           teams={teams}
@@ -1130,7 +1313,7 @@ export function SuperAdminView() {
         />
       )}
 
-      {termTransitionOpen && activeTerm && (
+      {termTransitionOpen && activeTerm && canExportAndDrive && (
         <TermTransitionModal
           activeTerm={activeTerm}
           onClose={() => setTermTransitionOpen(false)}
@@ -1142,6 +1325,7 @@ export function SuperAdminView() {
         <PreviewPickerModal
           teams={teams}
           allMembers={allMembers}
+          superAdmins={superAdmins}
           onClose={() => setPreviewPickerOpen(false)}
         />
       )}

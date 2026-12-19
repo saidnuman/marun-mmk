@@ -7,6 +7,8 @@ import { IsgBadge, RoleBadge } from './StatusBadge';
 
 interface FormerMembersTabProps {
   formerMembers: FormerMember[];
+  activeSeasonLabel?: string;
+  canExport?: boolean;
 }
 
 function formatDate(iso: string | null | undefined): string {
@@ -18,7 +20,11 @@ function formatDate(iso: string | null | undefined): string {
   }
 }
 
-export function FormerMembersTab({ formerMembers }: FormerMembersTabProps) {
+export function FormerMembersTab({
+  formerMembers,
+  activeSeasonLabel,
+  canExport = false,
+}: FormerMembersTabProps) {
   const { showToast } = useToast();
   const [search, setSearch] = useState('');
   const [teamFilter, setTeamFilter] = useState('ALL');
@@ -50,9 +56,10 @@ export function FormerMembersTab({ formerMembers }: FormerMembersTabProps) {
   }, [formerMembers, search, teamFilter]);
 
   const handleDownloadExcel = () => {
+    if (!canExport) return;
     try {
-      downloadFormerMembersExcel(filtered);
-      showToast('eski_üyeler.xlsx indirildi.', 'success');
+      downloadFormerMembersExcel(filtered, activeSeasonLabel);
+      showToast('eski_uyeler_tumdonem.xlsx indirildi.', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Excel indirilemedi.', 'error');
     }
@@ -71,14 +78,16 @@ export function FormerMembersTab({ formerMembers }: FormerMembersTabProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleDownloadExcel}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60 cursor-pointer"
-        >
-          <FileSpreadsheet className="h-4 w-4" />
-          Excel İndir (eski_üyeler.xlsx)
-        </button>
+        {canExport && (
+          <button
+            type="button"
+            onClick={handleDownloadExcel}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60 cursor-pointer"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Excel İndir (eski_uyeler_tumdonem.xlsx)
+          </button>
+        )}
       </div>
 
       {/* Arama & Takım Filtresi */}

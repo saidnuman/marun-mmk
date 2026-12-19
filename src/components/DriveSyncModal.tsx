@@ -3,6 +3,7 @@ import { CloudUpload, CheckCircle2, PlusCircle, AlertCircle, X, Folder, External
 import { saveAppSetting } from '../lib/api';
 import {
   extractDriveFolderId,
+  getTermShortCode,
   syncAllToGoogleDrive,
   type DriveSyncLogItem,
 } from '../lib/googleDrive';
@@ -133,11 +134,22 @@ export function DriveSyncModal({
               desteklenir.
             </p>
             <p>
-              • Tüm dosyalar (<code className="font-semibold">MMK_TAKIMLAR.xlsx</code>, takım dosyaları ve{' '}
-              <code className="font-semibold">eski_üyeler.xlsx</code>) ana klasör içindeki{' '}
-              <code className="font-semibold">{activeTerm?.label ?? 'aktif dönem'}</code> alt klasörüne yüklenir.
+              • Dönem klasörü (<code className="font-semibold">{activeTerm?.label ?? 'YYYY-YYYY'}/</code>) içinde:{' '}
+              <code className="font-semibold">
+                MMK_TAKIMLAR_{activeTerm ? getTermShortCode(activeTerm.label) : '26_27'}_&lt;ek&gt;.xlsx
+              </code>{' '}
+              ve çok sayfalı{' '}
+              <code className="font-semibold">eski_uyeler_tumdonem_&lt;ek&gt;.xlsx</code> oluşturulur/güncellenir.
             </p>
-            <p>• Eski dönem klasörleri ve silinen takımların arşiv dosyaları kesinlikle silinmez.</p>
+            <p>
+              • Takım dosyaları{' '}
+              <code className="font-semibold">{activeTerm?.label ?? 'YYYY-YYYY'}/Takimlar/</code> alt klasöründe{' '}
+              <code className="font-semibold">
+                &lt;Takim&gt;_{activeTerm ? getTermShortCode(activeTerm.label) : '26_27'}_&lt;ek&gt;.xlsx
+              </code>{' '}
+              olarak güncellenir.
+            </p>
+            <p>• Aynı dönem içinde mevcut dosyaların üzerine yazılır; eski dönem klasörlerine hiç dokunulmaz.</p>
           </div>
 
           {activeTerm?.drive_folder_id && (

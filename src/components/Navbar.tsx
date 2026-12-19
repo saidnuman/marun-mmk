@@ -30,7 +30,11 @@ export function Navbar({
   const effectiveRole = activeRoleOverride ?? profile?.role;
   const roleLabel =
     effectiveRole === 'super_admin'
-      ? 'Süper Admin'
+      ? profile?.is_founder
+        ? 'Kurucu Süper Admin'
+        : profile?.can_manage_admins
+          ? 'Tam Yetkili Süper Admin'
+          : 'Standart Süper Admin'
       : effectiveRole === 'captain'
         ? 'Takım Kaptanı'
         : 'Üye (Salt Okunur)';

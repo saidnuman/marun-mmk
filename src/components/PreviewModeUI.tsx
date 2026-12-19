@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Eye, LogOut, Search, Shield, User, X } from 'lucide-react';
+import { Eye, LogOut, Search, Shield, ShieldCheck, User, X } from 'lucide-react';
 import { useAuth, type PreviewTarget } from '../contexts/AuthContext';
-import type { Member, Team } from '../types/database';
+import type { Member, SuperAdmin, Team } from '../types/database';
 
 interface PreviewPickerModalProps {
   teams: Team[];
   allMembers: Member[];
+  superAdmins?: SuperAdmin[];
   onClose: () => void;
 }
 
@@ -13,10 +14,41 @@ interface PreviewPickerModalProps {
  * Veritabanındaki üyeleri gerçek oturum çözümleme kurallarına göre (e-posta bazlı tekilleştirerek,
  * e-postası olmayanları satır bazlı koruyarak) önizleme hedeflerine dönüştürür.
  */
-function buildPreviewTargets(teams: Team[], allMembers: Member[]): PreviewTarget[] {
+function buildPreviewTargets(
+  teams: Team[],
+  allMembers: Member[],
+  superAdmins: SuperAdmin[],
+  includeSuperAdmins: boolean,
+  currentUserEmail: string,
+): PreviewTarget[] {
   const teamMap = new Map<string, Team>();
   for (const t of teams) {
     teamMap.set(t.id, t);
+  }
+
+  const targets: PreviewTarget[] = [];
+
+  if (includeSuperAdmins) {
+    for (const admin of superAdmins) {
+      const normEmail = admin.email.trim().toLowerCase();
+      if (normEmail === currentUserEmail.trim().toLowerCase()) continue;
+      if (admin.is_founder) continue;
+      const isFull = Boolean(admin.can_manage_admins);
+      targets.push({
+        key: `admin:${admin.id}`,
+        fullName: admin.full_name,
+        email: normEmail,
+        memberIds: [],
+        effectiveRole: 'super_admin',
+        isFounder: false,
+        canManageAdmins: isFull,
+        roleBadgeLabel: isFull ? 'Tam Yetkili Admin' : 'Standart Admin',
+        roleDetailLabel: isFull ? 'Tam Yetkili Süper Admin' : 'Standart Süper Admin',
+        teamNames: ['Tüm Takımlar (Yönetim Paneli)'],
+        captainTeamIds: [],
+        memberTeamIds: [],
+      });
+    }
   }
 
   // Group by normalized email when present; otherwise by member.id
@@ -28,8 +60,6 @@ function buildPreviewTargets(teams: Team[], allMembers: Member[]): PreviewTarget
     list.push(m);
     groups.set(key, list);
   }
-
-  const targets: PreviewTarget[] = [];
 
   for (const [key, rows] of groups.entries()) {
     const captainRows = rows.filter((r) => r.role === 'Takım Kaptanı');
@@ -82,21 +112,43 @@ function buildPreviewTargets(teams: Team[], allMembers: Member[]): PreviewTarget
     });
   }
 
-  // Captains first, then alphabetically by full name (Turkish locale)
+  const roleOrder: Record<PreviewTarget['effectiveRole'], number> = {
+    super_admin: 0,
+    captain: 1,
+    member: 2,
+  };
+
   return targets.sort((a, b) => {
     if (a.effectiveRole !== b.effectiveRole) {
-      return a.effectiveRole === 'captain' ? -1 : 1;
+      return roleOrder[a.effectiveRole] - roleOrder[b.effectiveRole];
     }
     return a.fullName.localeCompare(b.fullName, 'tr');
   });
 }
 
-export function PreviewPickerModal({ teams, allMembers, onClose }: PreviewPickerModalProps) {
+export function PreviewPickerModal({
+  teams,
+  allMembers,
+  superAdmins = [],
+  onClose,
+}: PreviewPickerModalProps) {
   const { realProfile, startPreview } = useAuth();
   const [query, setQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'all' | 'captain' | 'member'>('all');
+  const [roleFilter, setRoleFilter] = useState<'all' | 'super_admin' | 'captain' | 'member'>('all');
 
-  const targets = useMemo(() => buildPreviewTargets(teams, allMembers), [teams, allMembers]);
+  const isFounder = Boolean(realProfile?.is_founder);
+
+  const targets = useMemo(
+    () =>
+      buildPreviewTargets(
+        teams,
+        allMembers,
+        superAdmins,
+        isFounder,
+        realProfile?.email ?? '',
+      ),
+    [teams, allMembers, superAdmins, isFounder, realProfile?.email],
+  );
 
   const filteredTargets = useMemo(() => {
     const q = query.trim().toLocaleLowerCase('tr');
@@ -164,19 +216,27 @@ export function PreviewPickerModal({ teams, allMembers, onClose }: PreviewPicker
             />
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                { id: 'all', label: `Tümü (${targets.length})` },
+                { id: 'all' as const, label: `Tümü (${targets.length})` },
+                ...(isFounder
+                  ? [
+                      {
+                        id: 'super_admin' as const,
+                        label: `Süper Adminler (${targets.filter((t) => t.effectiveRole === 'super_admin').length})`,
+                      },
+                    ]
+                  : []),
                 {
-                  id: 'captain',
+                  id: 'captain' as const,
                   label: `Kaptanlar (${targets.filter((t) => t.effectiveRole === 'captain').length})`,
                 },
                 {
-                  id: 'member',
+                  id: 'member' as const,
                   label: `Üyeler (${targets.filter((t) => t.effectiveRole === 'member').length})`,
                 },
-              ] as const
+              ]
             ).map((f) => (
               <button
                 key={f.id}
@@ -214,12 +274,16 @@ export function PreviewPickerModal({ teams, allMembers, onClose }: PreviewPicker
                     </span>
                     <span
                       className={`shrink-0 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                        target.effectiveRole === 'captain'
-                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300'
-                          : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                        target.effectiveRole === 'super_admin'
+                          ? 'bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-300'
+                          : target.effectiveRole === 'captain'
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300'
+                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                       }`}
                     >
-                      {target.effectiveRole === 'captain' ? (
+                      {target.effectiveRole === 'super_admin' ? (
+                        <ShieldCheck className="h-2.5 w-2.5" />
+                      ) : target.effectiveRole === 'captain' ? (
                         <Shield className="h-2.5 w-2.5" />
                       ) : (
                         <User className="h-2.5 w-2.5" />
