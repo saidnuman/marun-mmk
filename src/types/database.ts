@@ -177,6 +177,19 @@ export interface TeamMessage {
   created_at: string;
 }
 
+export interface AdminDirectMessage {
+  id: string;
+  admin_email: string;
+  sender_email: string;
+  sender_name: string;
+  sender_role: 'founder' | 'full_admin';
+  content: string;
+  is_error_report: boolean;
+  read_by_founder: boolean;
+  read_by_admin: boolean;
+  created_at: string;
+}
+
 export interface ClubNote {
   id: string;
   title: string;

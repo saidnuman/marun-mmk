@@ -38,6 +38,7 @@ import {
   fetchSuperAdmins,
   fetchTeams,
   fetchTermSnapshots,
+  fetchUnreadAdminDirectMessageCounts,
   fetchUnreadMessageCounts,
   updateMemberAdmin,
   updateTeam,
@@ -88,6 +89,10 @@ import { AdminContactFooter } from './AdminContactFooter';
 import { PreviewPickerModal } from './PreviewModeUI';
 import { TermHistoryTab } from './TermHistoryTab';
 import { getSuggestedNextTermLabel, TermTransitionModal } from './TermTransitionModal';
+import {
+  ReportErrorToFounderModal,
+  type FounderErrorReportPayload,
+} from './ReportErrorToFounderModal';
 
 type AdminTab = 'overview' | 'teams' | 'former_members' | 'messages' | 'notes' | 'terms' | 'admins';
 
@@ -96,6 +101,10 @@ export function SuperAdminView() {
   const { showToast } = useToast();
 
   const canExportAndDrive = Boolean(profile?.is_founder || profile?.can_manage_admins);
+  const canReportErrorToFounder =
+    Boolean(profile?.can_manage_admins) &&
+    !profile?.is_founder &&
+    (profile?.email ?? '').toLowerCase() !== 'saidnumancaliskan1@gmail.com';
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [teams, setTeams] = useState<Team[]>([]);
@@ -108,6 +117,12 @@ export function SuperAdminView() {
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [changeRequests, setChangeRequests] = useState<ChangeRequest[]>([]);
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+  const [directUnreadCounts, setDirectUnreadCounts] = useState<Record<string, number>>({});
+  const [exportErrorReport, setExportErrorReport] = useState<{
+    payload: FounderErrorReportPayload;
+    reported: boolean;
+  } | null>(null);
+  const [exportReportModalOpen, setExportReportModalOpen] = useState(false);
   const [academicTerms, setAcademicTerms] = useState<AcademicTerm[]>([]);
   const [termSnapshots, setTermSnapshots] = useState<TermSnapshot[]>([]);
   const [loading, setLoading] = useState(true);
@@ -155,9 +170,24 @@ export function SuperAdminView() {
     }
   }, []);
 
+  const refreshDirectUnreadCounts = useCallback(async () => {
+    if (!canExportAndDrive) {
+      setDirectUnreadCounts({});
+      return;
+    }
+    try {
+      const counts = await fetchUnreadAdminDirectMessageCounts(Boolean(profile?.is_founder));
+      setDirectUnreadCounts(counts);
+    } catch {
+      // silent
+    }
+  }, [canExportAndDrive, profile?.is_founder]);
+
   const totalUnreadMessages = useMemo(
-    () => Object.values(unreadCounts).reduce((sum, n) => sum + n, 0),
-    [unreadCounts],
+    () =>
+      Object.values(unreadCounts).reduce((sum, n) => sum + n, 0) +
+      Object.values(directUnreadCounts).reduce((sum, n) => sum + n, 0),
+    [unreadCounts, directUnreadCounts],
   );
 
   const loadAllData = useCallback(async () => {
@@ -173,6 +203,7 @@ export function SuperAdminView() {
         appSettings,
         reqList,
         msgUnread,
+        directUnread,
         termList,
         snapshotList,
       ] = await Promise.all([
@@ -186,6 +217,11 @@ export function SuperAdminView() {
         fetchAppSettings(),
         fetchChangeRequestsAdmin(),
         fetchUnreadMessageCounts('super_admin'),
+        canExportAndDrive
+          ? fetchUnreadAdminDirectMessageCounts(Boolean(profile?.is_founder)).catch(
+              () => ({}) as Record<string, number>,
+            )
+          : Promise.resolve({} as Record<string, number>),
         fetchAcademicTerms().catch(() => [] as AcademicTerm[]),
         fetchTermSnapshots().catch(() => [] as TermSnapshot[]),
       ]);
@@ -199,6 +235,7 @@ export function SuperAdminView() {
       setSettings(appSettings);
       setChangeRequests(reqList);
       setUnreadCounts(msgUnread);
+      setDirectUnreadCounts(directUnread);
       setAcademicTerms(termList);
       setTermSnapshots(snapshotList);
       setSelectedTeamId((prev) => {
@@ -272,12 +309,19 @@ export function SuperAdminView() {
           void refreshUnreadCounts();
         },
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'admin_direct_messages' },
+        () => {
+          void refreshDirectUnreadCounts();
+        },
+      )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [refreshRequestsOnly, refreshUnreadCounts]);
+  }, [refreshRequestsOnly, refreshUnreadCounts, refreshDirectUnreadCounts]);
 
   // Viewport-aware Export dropdown positioning + outside click & Escape close
   const updateExportMenuPosition = useCallback(() => {
@@ -533,10 +577,22 @@ export function SuperAdminView() {
   const runExport = async (fn: () => Promise<void> | void, label: string) => {
     setExportMenuOpen(false);
     try {
+      setExportErrorReport(null);
       await fn();
       showToast(`${label} indirildi.`, 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Dışa aktarma başarısız.', 'error');
+      const msg = err instanceof Error ? err.message : 'Dışa aktarma başarısız.';
+      showToast(msg, 'error');
+      if (canReportErrorToFounder) {
+        setExportErrorReport({
+          payload: {
+            operation: `Dışa Aktar (${label})`,
+            termLabel: activeTerm?.label,
+            errorMessage: msg,
+          },
+          reported: false,
+        });
+      }
     }
   };
 
@@ -574,6 +630,34 @@ export function SuperAdminView() {
               <CalendarArrowUp className="h-3.5 w-3.5" />
               Yeni Döneme Geç
             </button>
+          </div>
+        )}
+
+        {/* Tam Yetkili Süper Admin Dışa Aktar Hata Bildirim Çubuğu */}
+        {exportErrorReport && canReportErrorToFounder && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200">
+            <div className="min-w-0 flex-1">
+              <span className="font-semibold">{exportErrorReport.payload.operation} hatası:</span>{' '}
+              {exportErrorReport.payload.errorMessage}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={exportErrorReport.reported}
+                onClick={() => setExportReportModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-60 cursor-pointer"
+              >
+                {exportErrorReport.reported ? 'Kurucu Admine İletildi' : 'Hatayı Kurucu Admine İlet'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setExportErrorReport(null)}
+                aria-label="Hata bildirimini kapat"
+                className="rounded-md p-1 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -833,6 +917,9 @@ export function SuperAdminView() {
             unreadCounts={unreadCounts}
             onUnreadChange={refreshUnreadCounts}
             initialTeamId={selectedTeamId}
+            superAdmins={superAdmins}
+            directUnreadCounts={directUnreadCounts}
+            onDirectUnreadChange={refreshDirectUnreadCounts}
           />
         ) : activeTab === 'notes' ? (
           <ClubNotesTab notes={clubNotes} onRefresh={loadAllData} />
@@ -1343,6 +1430,16 @@ export function SuperAdminView() {
           allMembers={allMembers}
           superAdmins={superAdmins}
           onClose={() => setPreviewPickerOpen(false)}
+        />
+      )}
+
+      {exportReportModalOpen && exportErrorReport && canReportErrorToFounder && (
+        <ReportErrorToFounderModal
+          payload={exportErrorReport.payload}
+          onClose={() => setExportReportModalOpen(false)}
+          onSent={() =>
+            setExportErrorReport((prev) => (prev ? { ...prev, reported: true } : null))
+          }
         />
       )}
     </div>

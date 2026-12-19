@@ -5,6 +5,7 @@ import type {
   AccessProfile,
   AdminAuditLog,
   AdminChangeRequest,
+  AdminDirectMessage,
   ChangeRequest,
   ClubNote,
   DraftChangePayloadItem,
@@ -335,6 +336,79 @@ export async function fetchUnreadMessageCounts(
   for (const row of data ?? []) {
     const tid = row.team_id as string;
     counts[tid] = (counts[tid] ?? 0) + 1;
+  }
+  return counts;
+}
+
+// Founder <-> Full Super Admin Direct Messages (v6)
+export async function fetchAdminDirectMessages(
+  adminEmail: string,
+  limit = 60,
+  beforeCreatedAt?: string,
+): Promise<{ messages: AdminDirectMessage[]; hasMore: boolean }> {
+  let query = supabase
+    .from('admin_direct_messages')
+    .select('*')
+    .eq('admin_email', adminEmail.trim().toLowerCase())
+    .order('created_at', { ascending: false })
+    .limit(limit + 1);
+
+  if (beforeCreatedAt) {
+    query = query.lt('created_at', beforeCreatedAt);
+  }
+
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+
+  const rows = (data ?? []) as AdminDirectMessage[];
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  return {
+    messages: page.reverse(),
+    hasMore,
+  };
+}
+
+export async function sendAdminDirectMessage(params: {
+  content: string;
+  targetAdminEmail?: string | null;
+  isErrorReport?: boolean;
+}): Promise<AdminDirectMessage> {
+  assertNotPreviewMode();
+  const { data, error } = await supabase.rpc('send_admin_direct_message', {
+    p_content: params.content,
+    p_target_admin_email: params.targetAdminEmail?.trim().toLowerCase() || null,
+    p_is_error_report: Boolean(params.isErrorReport),
+  });
+  if (error) throw new Error(error.message);
+  return data as AdminDirectMessage;
+}
+
+export async function markAdminDirectMessagesRead(adminEmail?: string | null): Promise<number> {
+  if (previewModeActive) return 0;
+  const { data, error } = await supabase.rpc('mark_admin_direct_messages_read', {
+    p_admin_email: adminEmail?.trim().toLowerCase() || null,
+  });
+  if (error) throw new Error(error.message);
+  return Number(data ?? 0);
+}
+
+export async function fetchUnreadAdminDirectMessageCounts(
+  isFounder: boolean,
+): Promise<Record<string, number>> {
+  const unreadCol = isFounder ? 'read_by_founder' : 'read_by_admin';
+  const { data, error } = await supabase
+    .from('admin_direct_messages')
+    .select('admin_email')
+    .eq(unreadCol, false);
+
+  if (error) return {};
+
+  const counts: Record<string, number> = {};
+  for (const row of data ?? []) {
+    const email = String(row.admin_email ?? '').toLowerCase();
+    if (!email) continue;
+    counts[email] = (counts[email] ?? 0) + 1;
   }
   return counts;
 }
