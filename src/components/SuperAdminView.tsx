@@ -71,7 +71,8 @@ import {
   type TermSnapshot,
 } from '../types/database';
 import { Navbar } from './Navbar';
-import { IsgBadge, RoleBadge, TeamStatusBadge } from './StatusBadge';
+import { IsgBadge, MemberEmailCell, RoleBadge, TeamStatusBadge } from './StatusBadge';
+import { NO_EMAIL_WARNING_TOAST } from '../lib/emailUtils';
 import { TeamFormModal } from './TeamFormModal';
 import { MemberFormModal } from './MemberFormModal';
 import { NotificationsDrawer } from './NotificationsDrawer';
@@ -411,6 +412,7 @@ export function SuperAdminView() {
         (m) =>
           m.full_name.toLocaleLowerCase('tr').includes(q) ||
           (m.email ?? '').toLocaleLowerCase('tr').includes(q) ||
+          (m.secondary_email ?? '').toLocaleLowerCase('tr').includes(q) ||
           (m.tc_no ?? '').includes(q),
       );
     });
@@ -1109,8 +1111,14 @@ export function SuperAdminView() {
                                     <RoleBadge role={m.role} />
                                   </td>
                                   <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
-                                    <div>{m.phone || '—'}</div>
-                                    <div className="text-slate-400">{m.email || '—'}</div>
+                                    <div className="flex flex-col gap-0.5">
+                                      <div>{m.phone || '—'}</div>
+                                      <MemberEmailCell
+                                        email={m.email}
+                                        secondaryEmail={m.secondary_email}
+                                        muted
+                                      />
+                                    </div>
                                   </td>
                                   <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
                                     <div>{m.student_no || '—'}</div>
@@ -1259,7 +1267,11 @@ export function SuperAdminView() {
               team_id: memberModal.teamId,
               ...vals,
             });
-            showToast('Üye eklendi.', 'success');
+            if (!vals.email.trim()) {
+              showToast(NO_EMAIL_WARNING_TOAST, 'warning');
+            } else {
+              showToast('Üye eklendi.', 'success');
+            }
             await loadAllData();
           }}
         />
@@ -1278,7 +1290,11 @@ export function SuperAdminView() {
           onClose={() => setMemberModal(null)}
           onSave={async (vals) => {
             await updateMemberAdmin(memberModal.member.id, vals);
-            showToast('Üye güncellendi.', 'success');
+            if (!vals.email.trim()) {
+              showToast(NO_EMAIL_WARNING_TOAST, 'warning');
+            } else {
+              showToast('Üye güncellendi.', 'success');
+            }
             await loadAllData();
           }}
         />

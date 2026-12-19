@@ -30,7 +30,8 @@ import {
   type Team,
 } from '../types/database';
 import { Navbar } from './Navbar';
-import { IsgBadge, RoleBadge, TeamStatusBadge } from './StatusBadge';
+import { IsgBadge, MemberEmailCell, RoleBadge, TeamStatusBadge } from './StatusBadge';
+import { NO_EMAIL_WARNING_TOAST } from '../lib/emailUtils';
 import { MemberFormModal, type MemberFormValues } from './MemberFormModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { MessagesTab } from './MessagesTab';
@@ -477,6 +478,7 @@ export function CaptainView({
           role: vals.role,
           phone: vals.phone,
           email: vals.email,
+          secondary_email: vals.secondary_email ?? '',
           student_no: vals.student_no,
           department: vals.department,
         },
@@ -493,11 +495,20 @@ export function CaptainView({
           role: c.role,
           phone: c.phone,
           email: c.email,
+          secondary_email: c.secondary_email ?? '',
           student_no: c.student_no,
           department: c.department,
         },
       });
     }
+
+    const hasMemberWithoutEmail = payloadItems.some(
+      (item) =>
+        item.entity_type === 'member' &&
+        (item.action_type === 'create' || item.action_type === 'update') &&
+        !String(item.after_data?.email ?? '').trim() &&
+        !String(item.after_data?.secondary_email ?? '').trim(),
+    );
 
     try {
       setSubmitting(true);
@@ -511,6 +522,9 @@ export function CaptainView({
         `Değişiklikleriniz ${res.primary_super_admin_name} onayına gönderildi.`,
         'success',
       );
+      if (hasMemberWithoutEmail) {
+        showToast(NO_EMAIL_WARNING_TOAST, 'warning');
+      }
       await loadTeamData(currentTeam.id, currentTeam);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Onaya gönderme başarısız oldu.';
@@ -797,8 +811,8 @@ export function CaptainView({
                           <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                             {c.phone || '—'}
                           </td>
-                          <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                            {c.email || '—'}
+                          <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                            <MemberEmailCell email={c.email} secondaryEmail={c.secondary_email} />
                           </td>
                           <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
                             <div>{c.student_no || '—'}</div>
@@ -867,8 +881,8 @@ export function CaptainView({
                             <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                               {display.phone || '—'}
                             </td>
-                            <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                              {display.email || '—'}
+                            <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                              <MemberEmailCell email={display.email} secondaryEmail={display.secondary_email} />
                             </td>
                             <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
                               <div>{display.student_no || '—'}</div>
@@ -1083,6 +1097,9 @@ export function CaptainView({
               ...prev,
               { ...vals, tempId: `tmp-${Date.now()}-${Math.random().toString(36).slice(2)}` },
             ]);
+            if (!vals.email.trim()) {
+              showToast(NO_EMAIL_WARNING_TOAST, 'warning');
+            }
           }}
         />
       )}
@@ -1101,6 +1118,9 @@ export function CaptainView({
           onClose={() => setModalMode(null)}
           onSave={(vals) => {
             setDraftUpdates((prev) => ({ ...prev, [modalMode.member.id]: vals }));
+            if (!vals.email.trim()) {
+              showToast(NO_EMAIL_WARNING_TOAST, 'warning');
+            }
           }}
         />
       )}
@@ -1120,6 +1140,9 @@ export function CaptainView({
             setDraftCreates((prev) =>
               prev.map((x) => (x.tempId === modalMode.draft.tempId ? { ...vals, tempId: x.tempId } : x)),
             );
+            if (!vals.email.trim()) {
+              showToast(NO_EMAIL_WARNING_TOAST, 'warning');
+            }
           }}
         />
       )}

@@ -3,7 +3,7 @@ import { Archive, FileSpreadsheet, Search } from 'lucide-react';
 import { downloadFormerMembersExcel } from '../lib/exportExcel';
 import { useToast } from '../contexts/ToastContext';
 import type { FormerMember } from '../types/database';
-import { IsgBadge, RoleBadge } from './StatusBadge';
+import { IsgBadge, MemberEmailCell, RoleBadge } from './StatusBadge';
 
 interface FormerMembersTabProps {
   formerMembers: FormerMember[];
@@ -45,6 +45,7 @@ export function FormerMembersTab({
       return (
         fm.full_name.toLocaleLowerCase('tr').includes(q) ||
         (fm.email ?? '').toLocaleLowerCase('tr').includes(q) ||
+        (fm.secondary_email ?? '').toLocaleLowerCase('tr').includes(q) ||
         (fm.phone ?? '').toLocaleLowerCase('tr').includes(q) ||
         (fm.tc_no ?? '').includes(q) ||
         (fm.student_no ?? '').toLocaleLowerCase('tr').includes(q) ||
@@ -147,8 +148,10 @@ export function FormerMembersTab({
                     <RoleBadge role={fm.role} />
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
-                    <div>{fm.phone || '—'}</div>
-                    <div className="text-slate-400">{fm.email || '—'}</div>
+                    <div className="flex flex-col gap-0.5">
+                      <div>{fm.phone || '—'}</div>
+                      <MemberEmailCell email={fm.email} secondaryEmail={fm.secondary_email} muted />
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
                     <div>{fm.student_no || '—'}</div>

@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { normalizeMemberEmails } from './emailUtils';
 import type {
   AcademicTerm,
   AccessProfile,
@@ -144,6 +145,7 @@ export async function createMemberAdmin(input: {
   role: MemberRole;
   phone?: string | null;
   email?: string | null;
+  secondary_email?: string | null;
   student_no?: string | null;
   department?: string | null;
   isg_status?: boolean;
@@ -151,6 +153,7 @@ export async function createMemberAdmin(input: {
   tc_no?: string | null;
 }): Promise<Member> {
   assertNotPreviewMode();
+  const normalizedEmails = normalizeMemberEmails(input.email, input.secondary_email);
   const { data, error } = await supabase
     .from('members')
     .insert({
@@ -158,7 +161,8 @@ export async function createMemberAdmin(input: {
       full_name: input.full_name.trim(),
       role: input.role,
       phone: input.phone?.trim() || null,
-      email: input.email?.trim().toLowerCase() || null,
+      email: normalizedEmails.email,
+      secondary_email: normalizedEmails.secondary_email,
       student_no: input.student_no?.trim() || null,
       department: input.department?.trim() || null,
       isg_status: Boolean(input.isg_status),
@@ -191,6 +195,7 @@ export async function updateMemberAdmin(
     role: MemberRole;
     phone: string | null;
     email: string | null;
+    secondary_email: string | null;
     student_no: string | null;
     department: string | null;
     isg_status: boolean;
@@ -201,8 +206,16 @@ export async function updateMemberAdmin(
   assertNotPreviewMode();
   const { tc_no, ...memberFields } = input;
   const payload = { ...memberFields };
-  if (typeof payload.email === 'string') {
-    payload.email = payload.email.trim().toLowerCase() || null;
+
+  if (payload.email !== undefined || payload.secondary_email !== undefined) {
+    const normalizedEmails = normalizeMemberEmails(
+      payload.email ?? null,
+      payload.secondary_email ?? null,
+    );
+    if (payload.email !== undefined || payload.secondary_email !== undefined) {
+      payload.email = normalizedEmails.email;
+      payload.secondary_email = normalizedEmails.secondary_email;
+    }
   }
 
   const { data, error } = await supabase

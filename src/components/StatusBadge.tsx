@@ -1,3 +1,4 @@
+import { getMemberEmailList } from '../lib/emailUtils';
 import type { MemberRole, TeamStatus } from '../types/database';
 
 export function TeamStatusBadge({ status }: { status: TeamStatus }) {
@@ -46,5 +47,44 @@ export function IsgBadge({ status }: { status: boolean | null }) {
     <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
       Eksik
     </span>
+  );
+}
+
+export function MemberEmailCell({
+  email,
+  secondaryEmail,
+  muted = false,
+}: {
+  email?: string | null;
+  secondaryEmail?: string | null;
+  muted?: boolean;
+}) {
+  const emails = getMemberEmailList(email, secondaryEmail);
+
+  if (emails.length === 0) {
+    return (
+      <span className="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+        E-posta yok
+      </span>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-0.5 leading-snug">
+      {emails.map((addr, idx) => (
+        <span
+          key={addr}
+          className={
+            idx === 0
+              ? muted
+                ? 'text-slate-400 break-all'
+                : 'text-slate-600 dark:text-slate-300 break-all'
+              : 'text-[11px] text-slate-500 dark:text-slate-400 break-all'
+          }
+        >
+          {addr}
+        </span>
+      ))}
+    </div>
   );
 }

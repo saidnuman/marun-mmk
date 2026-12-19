@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { Member, Team } from '../types/database';
 import { computeTeamSummaryRows } from './exportExcel';
+import { formatMemberEmailsForExport } from './emailUtils';
 
 let cachedRegularFontBase64: string | null = null;
 let cachedBoldFontBase64: string | null = null;
@@ -124,17 +125,24 @@ export async function downloadTeamDetailedPdf(
               String(idx + 1),
               m.full_name,
               m.role,
-              m.phone || '—',
-              m.email || '—',
-              m.student_no || '—',
-              m.department || '—',
+              m.phone || '-',
+              formatMemberEmailsForExport(m.email, m.secondary_email, '-'),
+              m.student_no || '-',
+              m.department || '-',
               m.isg_status ? 'Evet' : 'Hayır',
             ])
           : [['—', 'Bu takımda kayıtlı üye bulunmuyor.', '', '', '', '', '', '']],
       styles: {
         font: 'DejaVuSans',
         fontSize: 8,
-        cellPadding: 2.3,
+        cellPadding: 2.5,
+        overflow: 'linebreak',
+        valign: 'middle',
+      },
+      columnStyles: {
+        0: { cellWidth: 9 },
+        4: { cellWidth: 54, overflow: 'linebreak', valign: 'middle' },
+        7: { cellWidth: 16 },
       },
       headStyles: {
         font: 'DejaVuSans',
@@ -176,19 +184,25 @@ export async function downloadMissingIsgPdf(teams: Team[], allMembers: Member[],
       missing.length > 0
         ? missing.map((m, idx) => [
             String(idx + 1),
-            teamNameMap.get(m.team_id) || '—',
+            teamNameMap.get(m.team_id) || '-',
             m.full_name,
             m.role,
-            m.phone || '—',
-            m.email || '—',
-            m.student_no || '—',
-            m.department || '—',
+            m.phone || '-',
+            formatMemberEmailsForExport(m.email, m.secondary_email, '-'),
+            m.student_no || '-',
+            m.department || '-',
           ])
         : [['—', 'İSG eksiği olan üye bulunmuyor.', '', '', '', '', '', '']],
     styles: {
       font: 'DejaVuSans',
       fontSize: 8,
-      cellPadding: 2.3,
+      cellPadding: 2.5,
+      overflow: 'linebreak',
+      valign: 'middle',
+    },
+    columnStyles: {
+      0: { cellWidth: 9 },
+      5: { cellWidth: 52, overflow: 'linebreak', valign: 'middle' },
     },
     headStyles: {
       font: 'DejaVuSans',

@@ -8,6 +8,8 @@ export interface PreviewTarget {
   key: string;
   fullName: string;
   email: string;
+  secondaryEmail?: string | null;
+  allEmails?: string[];
   memberIds: string[];
   effectiveRole: 'super_admin' | 'captain' | 'member';
   isFounder?: boolean;

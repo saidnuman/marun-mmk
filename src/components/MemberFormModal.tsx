@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { X, AlertTriangle } from 'lucide-react';
+import { X, AlertTriangle, Plus } from 'lucide-react';
 import { MEMBER_ROLE_GROUPS, type Member, type MemberRole } from '../types/database';
 import { clearDraft, readDraft, writeDraft } from '../lib/draftStorage';
+import { normalizeMemberEmails } from '../lib/emailUtils';
 
 export interface MemberFormValues {
   full_name: string;
   role: MemberRole;
   phone: string;
   email: string;
+  secondary_email: string;
   student_no: string;
   department: string;
   isg_status?: boolean;
@@ -21,6 +23,8 @@ interface MemberFormDraft {
   role: MemberRole;
   phone: string;
   email: string;
+  secondaryEmail: string;
+  showSecondaryEmail: boolean;
   studentNo: string;
   department: string;
   isgStatus: boolean;
@@ -56,6 +60,11 @@ export function MemberFormModal({
   const [role, setRole] = useState<MemberRole>(savedDraft?.role ?? initial?.role ?? 'Üye');
   const [phone, setPhone] = useState(savedDraft?.phone ?? initial?.phone ?? '');
   const [email, setEmail] = useState(savedDraft?.email ?? initial?.email ?? '');
+  const initialSecondary = savedDraft?.secondaryEmail ?? initial?.secondary_email ?? '';
+  const [secondaryEmail, setSecondaryEmail] = useState(initialSecondary);
+  const [showSecondaryEmail, setShowSecondaryEmail] = useState(
+    savedDraft?.showSecondaryEmail ?? Boolean(initialSecondary.trim()),
+  );
   const [studentNo, setStudentNo] = useState(savedDraft?.studentNo ?? initial?.student_no ?? '');
   const [department, setDepartment] = useState(savedDraft?.department ?? initial?.department ?? '');
   // Güvenlik: T.C. Kimlik No hiçbir zaman sessionStorage taslağına yazılmaz
@@ -72,12 +81,26 @@ export function MemberFormModal({
       role,
       phone,
       email,
+      secondaryEmail,
+      showSecondaryEmail,
       studentNo,
       department,
       isgStatus,
       isgFormLink,
     });
-  }, [draftKey, fullName, role, phone, email, studentNo, department, isgStatus, isgFormLink]);
+  }, [
+    draftKey,
+    fullName,
+    role,
+    phone,
+    email,
+    secondaryEmail,
+    showSecondaryEmail,
+    studentNo,
+    department,
+    isgStatus,
+    isgFormLink,
+  ]);
 
   const handleCancel = () => {
     clearDraft(draftKey);
@@ -96,18 +119,36 @@ export function MemberFormModal({
       return;
     }
 
+    const rawPrimary = email.trim().toLowerCase();
+    const rawSecondary = showSecondaryEmail ? secondaryEmail.trim().toLowerCase() : '';
+
+    if (rawPrimary && !EMAIL_RE.test(rawPrimary)) {
+      setError('Geçerli bir ana e-posta adresi giriniz.');
+      return;
+    }
+
+    if (rawSecondary && !EMAIL_RE.test(rawSecondary)) {
+      setError('Geçerli bir ek e-posta adresi giriniz.');
+      return;
+    }
+
+    if (rawPrimary && rawSecondary && rawPrimary === rawSecondary) {
+      setError('Ana e-posta ve ek e-posta aynı olamaz.');
+      return;
+    }
+
+    // Ana e-posta silinir ama ek e-posta dolu bırakılırsa ek e-posta otomatik olarak ana e-postaya taşınır
+    const normalized = normalizeMemberEmails(rawPrimary, rawSecondary);
+
     if (isCaptainSelected) {
       if (existingCaptainCountExcludingSelf >= 2) {
         setError('Bir takımda en fazla 2 adet Takım Kaptanı bulunabilir.');
         return;
       }
-      if (!email.trim() || !EMAIL_RE.test(email.trim())) {
+      if (!normalized.email || !EMAIL_RE.test(normalized.email)) {
         setError('Takım Kaptanı rolü için geçerli bir e-posta (Gmail) adresi girilmesi zorunludur.');
         return;
       }
-    } else if (email.trim() && !EMAIL_RE.test(email.trim())) {
-      setError('Geçerli bir e-posta adresi giriniz.');
-      return;
     }
 
     if (canEditTcNo && tcNo.trim() && !TC_NO_RE.test(tcNo.trim())) {
@@ -121,7 +162,8 @@ export function MemberFormModal({
         full_name: fullName.trim(),
         role,
         phone: phone.trim(),
-        email: email.trim().toLowerCase(),
+        email: normalized.email ?? '',
+        secondary_email: normalized.secondary_email ?? '',
         student_no: studentNo.trim(),
         department: department.trim(),
       };
@@ -215,18 +257,66 @@ export function MemberFormModal({
               )}
             </div>
 
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                E-posta (Gmail) {isCaptainSelected && <span className="text-rose-500">*</span>}
-              </label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required={isCaptainSelected}
-                placeholder="ornek@gmail.com"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              />
+            <div className="sm:col-span-2 space-y-2.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Ana E-posta (Gmail){' '}
+                  {isCaptainSelected ? (
+                    <span className="text-rose-500">*</span>
+                  ) : (
+                    <span className="font-normal text-slate-400">(Opsiyonel)</span>
+                  )}
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required={isCaptainSelected && !secondaryEmail.trim()}
+                  placeholder="ornek@gmail.com"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+
+              {!showSecondaryEmail ? (
+                <button
+                  type="button"
+                  onClick={() => setShowSecondaryEmail(true)}
+                  className="inline-flex items-center gap-1 rounded-md border border-dashed border-slate-300 px-2.5 py-1 text-xs font-medium text-sky-700 hover:border-sky-400 hover:bg-sky-50 dark:border-slate-700 dark:text-sky-400 dark:hover:border-sky-600 dark:hover:bg-sky-950/40 cursor-pointer transition-colors"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Ek Mail Ekle
+                </button>
+              ) : (
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Ek E-posta <span className="font-normal text-slate-400">(İsteğe bağlı — maks. 2 e-posta)</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSecondaryEmail('');
+                        setShowSecondaryEmail(false);
+                      }}
+                      title="Ek e-postayı kaldır"
+                      aria-label="Ek e-postayı kaldır"
+                      className="inline-flex items-center gap-0.5 rounded p-1 text-xs text-slate-400 hover:bg-slate-200 hover:text-rose-600 dark:hover:bg-slate-800 dark:hover:text-rose-400 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <input
+                    type="email"
+                    value={secondaryEmail}
+                    onChange={(e) => setSecondaryEmail(e.target.value)}
+                    placeholder="ikinci.hesap@gmail.com"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    Kullanıcı her iki Google hesabıyla da aynı üye profili olarak giriş yapabilir.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div>

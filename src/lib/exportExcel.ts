@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import type { FormerMember, Member, Team } from '../types/database';
+import { formatMemberEmailsForExport } from './emailUtils';
 
 export interface TeamSummaryRow {
   team: Team;
@@ -56,6 +57,64 @@ function formatDateTr(iso: string | null | undefined): string {
   }
 }
 
+function applyMultilineEmailSheetLayout(
+  ws: XLSX.WorkSheet,
+  emailColIndex: number,
+  emailValues: string[],
+  baseCols: XLSX.ColInfo[],
+): void {
+  const cols: XLSX.ColInfo[] = baseCols.map((c) => ({ ...c }));
+
+  // E-posta sütun genişliğini en uzun tekil e-postaya göre hesapla
+  let maxEmailLen = cols[emailColIndex]?.wch ?? 28;
+  for (const val of emailValues) {
+    for (const part of val.split('\n')) {
+      const len = part.trim().length;
+      if (len + 4 > maxEmailLen) {
+        maxEmailLen = Math.min(len + 4, 48);
+      }
+    }
+  }
+  if (cols[emailColIndex]) {
+    cols[emailColIndex].wch = maxEmailLen;
+  }
+  ws['!cols'] = cols;
+
+  // Satır yüksekliklerini 2 e-postalı satırlarda çakışmayı önleyecek şekilde otomatik ayarla
+  const rowHeights: XLSX.RowInfo[] = [{ hpt: 24 }];
+  for (let i = 0; i < emailValues.length; i += 1) {
+    const val = emailValues[i] ?? '';
+    const lineCount = val.split('\n').length;
+    rowHeights.push({ hpt: lineCount >= 2 ? 36 : 20 });
+
+    const cellRef = XLSX.utils.encode_cell({ r: i + 1, c: emailColIndex });
+    const cell = ws[cellRef] as (XLSX.CellObject & { s?: Record<string, unknown> }) | undefined;
+    if (cell) {
+      cell.s = {
+        ...(cell.s ?? {}),
+        alignment: {
+          wrapText: true,
+          vertical: 'center',
+        },
+      };
+    }
+  }
+  ws['!rows'] = rowHeights;
+}
+
+const TEAM_MEMBER_COLS: XLSX.ColInfo[] = [
+  { wch: 4 },
+  { wch: 24 },
+  { wch: 15 },
+  { wch: 22 },
+  { wch: 16 },
+  { wch: 30 },
+  { wch: 14 },
+  { wch: 26 },
+  { wch: 12 },
+  { wch: 34 },
+];
+
 function membersToSheetRows(members: Member[]) {
   return members.map((m, idx) => ({
     '#': idx + 1,
@@ -63,7 +122,7 @@ function membersToSheetRows(members: Member[]) {
     'T.C. Kimlik No': m.tc_no || '',
     Görev: m.role,
     Telefon: m.phone || '',
-    'E-posta': m.email || '',
+    'E-posta': formatMemberEmailsForExport(m.email, m.secondary_email, '-'),
     'Öğrenci No': m.student_no || '',
     Bölüm: m.department || '',
     'İSG Durumu': m.isg_status ? 'Evet' : 'Hayır',
@@ -103,19 +162,14 @@ export function buildSummaryWorkbook(teams: Team[], allMembers: Member[]): XLSX.
 
 export function buildSingleTeamWorkbook(team: Team, teamMembers: Member[]): XLSX.WorkBook {
   const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.json_to_sheet(membersToSheetRows(teamMembers));
-  ws['!cols'] = [
-    { wch: 4 },
-    { wch: 24 },
-    { wch: 15 },
-    { wch: 22 },
-    { wch: 16 },
-    { wch: 28 },
-    { wch: 14 },
-    { wch: 26 },
-    { wch: 12 },
-    { wch: 34 },
-  ];
+  const rows = membersToSheetRows(teamMembers);
+  const ws = XLSX.utils.json_to_sheet(rows);
+  applyMultilineEmailSheetLayout(
+    ws,
+    5,
+    rows.map((r) => r['E-posta']),
+    TEAM_MEMBER_COLS,
+  );
   const used = new Set<string>();
   XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName(team.name, used));
   return wb;
@@ -126,19 +180,14 @@ export function buildAllTeamsDetailedWorkbook(teams: Team[], allMembers: Member[
   const used = new Set<string>();
   for (const team of teams) {
     const teamMembers = allMembers.filter((m) => m.team_id === team.id);
-    const ws = XLSX.utils.json_to_sheet(membersToSheetRows(teamMembers));
-    ws['!cols'] = [
-      { wch: 4 },
-      { wch: 24 },
-      { wch: 15 },
-      { wch: 22 },
-      { wch: 16 },
-      { wch: 28 },
-      { wch: 14 },
-      { wch: 26 },
-      { wch: 12 },
-      { wch: 34 },
-    ];
+    const rows = membersToSheetRows(teamMembers);
+    const ws = XLSX.utils.json_to_sheet(rows);
+    applyMultilineEmailSheetLayout(
+      ws,
+      5,
+      rows.map((r) => r['E-posta']),
+      TEAM_MEMBER_COLS,
+    );
     XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName(team.name, used));
   }
   if (teams.length === 0) {
@@ -164,7 +213,7 @@ export function buildMissingIsgWorkbook(teams: Team[], allMembers: Member[]): XL
     'T.C. Kimlik No': m.tc_no || '',
     Görev: m.role,
     Telefon: m.phone || '',
-    'E-posta': m.email || '',
+    'E-posta': formatMemberEmailsForExport(m.email, m.secondary_email, '-'),
     'Öğrenci No': m.student_no || '',
     Bölüm: m.department || '',
     'İSG Durumu': 'Hayır',
@@ -172,18 +221,23 @@ export function buildMissingIsgWorkbook(teams: Team[], allMembers: Member[]): XL
 
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [
-    { wch: 4 },
-    { wch: 22 },
-    { wch: 24 },
-    { wch: 15 },
-    { wch: 22 },
-    { wch: 16 },
-    { wch: 28 },
-    { wch: 14 },
-    { wch: 26 },
-    { wch: 12 },
-  ];
+  applyMultilineEmailSheetLayout(
+    ws,
+    6,
+    rows.map((r) => r['E-posta']),
+    [
+      { wch: 4 },
+      { wch: 22 },
+      { wch: 24 },
+      { wch: 15 },
+      { wch: 22 },
+      { wch: 16 },
+      { wch: 30 },
+      { wch: 14 },
+      { wch: 26 },
+      { wch: 12 },
+    ],
+  );
   XLSX.utils.book_append_sheet(wb, ws, 'İSG Eksik Üyeler');
   return wb;
 }
@@ -252,7 +306,7 @@ export function buildFormerMembersWorkbook(
       'Sıra No': idx + 1,
       'Ad-Soyad': fm.full_name,
       'T.C. Kimlik No': fm.tc_no || '',
-      'E-posta': fm.email || '',
+      'E-posta': formatMemberEmailsForExport(fm.email, fm.secondary_email, '-'),
       Telefon: fm.phone || '',
       'Öğrenci No': fm.student_no || '',
       Bölüm: fm.department || '',
@@ -268,7 +322,12 @@ export function buildFormerMembersWorkbook(
       rows.length > 0
         ? XLSX.utils.json_to_sheet(rows)
         : XLSX.utils.aoa_to_sheet([FORMER_MEMBER_HEADERS]);
-    ws['!cols'] = FORMER_MEMBER_COLS;
+    applyMultilineEmailSheetLayout(
+      ws,
+      3,
+      rows.map((r) => r['E-posta']),
+      FORMER_MEMBER_COLS,
+    );
     XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName(season, usedSheetNames));
   }
 
@@ -276,7 +335,7 @@ export function buildFormerMembersWorkbook(
 }
 
 export function workbookToXlsxBlob(wb: XLSX.WorkBook): Blob {
-  const arrayBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const arrayBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array', cellStyles: true });
   return new Blob([arrayBuffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
@@ -284,7 +343,7 @@ export function workbookToXlsxBlob(wb: XLSX.WorkBook): Blob {
 
 export function downloadSummaryExcel(teams: Team[], allMembers: Member[]) {
   const wb = buildSummaryWorkbook(teams, allMembers);
-  XLSX.writeFile(wb, 'MMK_Tum_Takimlar_Ozet.xlsx');
+  XLSX.writeFile(wb, 'MMK_Tum_Takimlar_Ozet.xlsx', { cellStyles: true });
 }
 
 export function downloadTeamDetailedExcel(teams: Team[], allMembers: Member[], selectedTeam?: Team) {
@@ -292,16 +351,16 @@ export function downloadTeamDetailedExcel(teams: Team[], allMembers: Member[], s
     const teamMembers = allMembers.filter((m) => m.team_id === selectedTeam.id);
     const wb = buildSingleTeamWorkbook(selectedTeam, teamMembers);
     const safeName = selectedTeam.name.replace(/[^\p{L}\p{N}_-]+/gu, '_');
-    XLSX.writeFile(wb, `MMK_${safeName}_Uyeler_ISG.xlsx`);
+    XLSX.writeFile(wb, `MMK_${safeName}_Uyeler_ISG.xlsx`, { cellStyles: true });
     return;
   }
   const wb = buildAllTeamsDetailedWorkbook(teams, allMembers);
-  XLSX.writeFile(wb, 'MMK_Tum_Takimlar_Detayli_Uyeler.xlsx');
+  XLSX.writeFile(wb, 'MMK_Tum_Takimlar_Detayli_Uyeler.xlsx', { cellStyles: true });
 }
 
 export function downloadMissingIsgExcel(teams: Team[], allMembers: Member[]) {
   const wb = buildMissingIsgWorkbook(teams, allMembers);
-  XLSX.writeFile(wb, 'MMK_ISG_Eksik_Uyeler.xlsx');
+  XLSX.writeFile(wb, 'MMK_ISG_Eksik_Uyeler.xlsx', { cellStyles: true });
 }
 
 export function downloadFormerMembersExcel(
@@ -309,5 +368,5 @@ export function downloadFormerMembersExcel(
   activeSeasonLabel?: string,
 ) {
   const wb = buildFormerMembersWorkbook(formerMembers, activeSeasonLabel);
-  XLSX.writeFile(wb, 'eski_uyeler_tumdonem.xlsx');
+  XLSX.writeFile(wb, 'eski_uyeler_tumdonem.xlsx', { cellStyles: true });
 }

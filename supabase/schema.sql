@@ -65,12 +65,22 @@ CREATE TABLE IF NOT EXISTS public.members (
   role public.member_role NOT NULL DEFAULT 'Üye',
   phone text,
   email text,
+  secondary_email text,
   student_no text,
   department text,
   isg_status boolean NOT NULL DEFAULT false,
   isg_form_link text,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT chk_members_captain_email CHECK (
+    role <> 'Takım Kaptanı'
+    OR (email IS NOT NULL AND length(trim(email)) > 0)
+  ),
+  CONSTRAINT chk_members_distinct_emails CHECK (
+    secondary_email IS NULL
+    OR email IS NULL
+    OR lower(trim(secondary_email)) <> lower(trim(email))
+  )
 );
 
 -- 2.3.1 Üye Gizli Bilgileri (T.C. Kimlik No — Yalnızca Süper Admin)
@@ -143,6 +153,7 @@ CREATE TABLE IF NOT EXISTS public.former_members (
   role text NOT NULL,
   phone text,
   email text,
+  secondary_email text,
   student_no text,
   department text,
   isg_status boolean NOT NULL DEFAULT false,
@@ -226,6 +237,7 @@ WHERE NOT EXISTS (SELECT 1 FROM public.academic_terms);
 CREATE INDEX IF NOT EXISTS idx_super_admins_email_lower ON public.super_admins (lower(email));
 CREATE INDEX IF NOT EXISTS idx_members_team_id ON public.members (team_id);
 CREATE INDEX IF NOT EXISTS idx_members_email_lower ON public.members (lower(email));
+CREATE INDEX IF NOT EXISTS idx_members_secondary_email_lower ON public.members (lower(secondary_email)) WHERE secondary_email IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_members_team_role ON public.members (team_id, role);
 CREATE INDEX IF NOT EXISTS idx_change_requests_team_id ON public.change_requests (team_id);
 CREATE INDEX IF NOT EXISTS idx_change_requests_status ON public.change_requests (status, created_at DESC);
@@ -304,10 +316,39 @@ CREATE TRIGGER trg_super_admins_normalize_email
   BEFORE INSERT OR UPDATE ON public.super_admins
   FOR EACH ROW EXECUTE FUNCTION public.normalize_email_field();
 
+CREATE OR REPLACE FUNCTION public.normalize_member_emails()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.email := NULLIF(lower(trim(coalesce(NEW.email, ''))), '');
+  NEW.secondary_email := NULLIF(lower(trim(coalesce(NEW.secondary_email, ''))), '');
+
+  IF NEW.email IS NULL AND NEW.secondary_email IS NOT NULL THEN
+    NEW.email := NEW.secondary_email;
+    NEW.secondary_email := NULL;
+  END IF;
+
+  IF NEW.email IS NOT NULL AND NEW.secondary_email IS NOT NULL AND NEW.email = NEW.secondary_email THEN
+    RAISE EXCEPTION 'Ana e-posta ve ek e-posta aynı olamaz.';
+  END IF;
+
+  IF NEW.email IS NOT NULL AND NEW.email !~* '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN
+    RAISE EXCEPTION 'Geçerli bir ana e-posta adresi giriniz.';
+  END IF;
+
+  IF NEW.secondary_email IS NOT NULL AND NEW.secondary_email !~* '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN
+    RAISE EXCEPTION 'Geçerli bir ek e-posta adresi giriniz.';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
 DROP TRIGGER IF EXISTS trg_members_normalize_email ON public.members;
 CREATE TRIGGER trg_members_normalize_email
   BEFORE INSERT OR UPDATE ON public.members
-  FOR EACH ROW EXECUTE FUNCTION public.normalize_email_field();
+  FOR EACH ROW EXECUTE FUNCTION public.normalize_member_emails();
 
 -- 4.3 Takım Kaptanı kuralları: En fazla 2 kaptan + geçerli e-posta zorunluluğu
 -- DEFERRABLE INITIALLY DEFERRED sayesinde aynı işlemde bir kaptanı düşürüp diğerini atamak mümkün olur
@@ -339,7 +380,7 @@ $$;
 
 DROP TRIGGER IF EXISTS trg_members_enforce_captain_rules ON public.members;
 CREATE CONSTRAINT TRIGGER trg_members_enforce_captain_rules
-  AFTER INSERT OR UPDATE OF role, team_id, email ON public.members
+  AFTER INSERT OR UPDATE OF role, team_id, email, secondary_email ON public.members
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION public.enforce_captain_rules();
 
@@ -544,11 +585,14 @@ SET search_path = public
 AS $$
   SELECT EXISTS (
     SELECT 1
-    FROM public.members
-    WHERE team_id = p_team_id
-      AND lower(email) = public.current_user_email()
-      AND role = 'Takım Kaptanı'
+    FROM public.members m
+    WHERE m.team_id = p_team_id
+      AND m.role = 'Takım Kaptanı'
       AND public.current_user_email() <> ''
+      AND (
+        (m.email IS NOT NULL AND lower(m.email) = public.current_user_email())
+        OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = public.current_user_email())
+      )
   );
 $$;
 
@@ -561,10 +605,13 @@ SET search_path = public
 AS $$
   SELECT EXISTS (
     SELECT 1
-    FROM public.members
-    WHERE team_id = p_team_id
-      AND lower(email) = public.current_user_email()
+    FROM public.members m
+    WHERE m.team_id = p_team_id
       AND public.current_user_email() <> ''
+      AND (
+        (m.email IS NOT NULL AND lower(m.email) = public.current_user_email())
+        OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = public.current_user_email())
+      )
   );
 $$;
 
@@ -661,7 +708,13 @@ CREATE POLICY "members_select" ON public.members
   USING (
     public.is_super_admin()
     OR public.is_captain_of_team(team_id)
-    OR lower(email) = public.current_user_email()
+    OR (
+      public.current_user_email() <> ''
+      AND (
+        (email IS NOT NULL AND lower(email) = public.current_user_email())
+        OR (secondary_email IS NOT NULL AND lower(secondary_email) = public.current_user_email())
+      )
+    )
   );
 
 DROP POLICY IF EXISTS "members_insert_admin" ON public.members;
@@ -763,6 +816,24 @@ CREATE POLICY "team_messages_select" ON public.team_messages
         lower(sender_email) = public.current_user_email()
         OR lower(recipient_email) = public.current_user_email()
         OR public.is_founder_admin()
+        OR (
+          sender_role = 'captain'
+          AND public.current_user_email() <> ''
+          AND EXISTS (
+            SELECT 1
+            FROM public.members m
+            WHERE m.team_id = team_messages.team_id
+              AND m.role = 'Takım Kaptanı'
+              AND (
+                (m.email IS NOT NULL AND lower(m.email) = public.current_user_email())
+                OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = public.current_user_email())
+              )
+              AND (
+                (m.email IS NOT NULL AND lower(m.email) = lower(team_messages.sender_email))
+                OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = lower(team_messages.sender_email))
+              )
+          )
+        )
       )
     )
   );
@@ -879,22 +950,30 @@ BEGIN
     );
   END IF;
 
-  -- Tüm üye/kaptan olunan takımlar
-  SELECT array_agg(DISTINCT team_id) INTO v_member_teams
-  FROM public.members
-  WHERE lower(email) = v_email;
+  -- Tüm üye/kaptan olunan takımlar (Ana veya Ek E-posta ile)
+  SELECT array_agg(DISTINCT m.team_id) INTO v_member_teams
+  FROM public.members m
+  WHERE (m.email IS NOT NULL AND lower(m.email) = v_email)
+     OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email);
 
   -- 2) Takım Kaptanı kontrolü (hibrit yetki dahil: üye olduğu tüm takımlar member_team_ids içinde döner)
-  SELECT array_agg(DISTINCT team_id) INTO v_captain_teams
-  FROM public.members
-  WHERE lower(email) = v_email
-    AND role = 'Takım Kaptanı';
+  SELECT array_agg(DISTINCT m.team_id) INTO v_captain_teams
+  FROM public.members m
+  WHERE m.role = 'Takım Kaptanı'
+    AND (
+      (m.email IS NOT NULL AND lower(m.email) = v_email)
+      OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+    );
 
   IF v_captain_teams IS NOT NULL AND array_length(v_captain_teams, 1) > 0 THEN
-    SELECT full_name INTO v_full_name
-    FROM public.members
-    WHERE lower(email) = v_email AND role = 'Takım Kaptanı'
-    ORDER BY created_at ASC
+    SELECT m.full_name INTO v_full_name
+    FROM public.members m
+    WHERE m.role = 'Takım Kaptanı'
+      AND (
+        (m.email IS NOT NULL AND lower(m.email) = v_email)
+        OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+      )
+    ORDER BY m.created_at ASC
     LIMIT 1;
 
     RETURN jsonb_build_object(
@@ -911,10 +990,11 @@ BEGIN
 
   -- 3) Normal Üye / Birim Başkanı kontrolü (Salt Okunur)
   IF v_member_teams IS NOT NULL AND array_length(v_member_teams, 1) > 0 THEN
-    SELECT full_name INTO v_full_name
-    FROM public.members
-    WHERE lower(email) = v_email
-    ORDER BY created_at ASC
+    SELECT m.full_name INTO v_full_name
+    FROM public.members m
+    WHERE (m.email IS NOT NULL AND lower(m.email) = v_email)
+       OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+    ORDER BY m.created_at ASC
     LIMIT 1;
 
     RETURN jsonb_build_object(
@@ -946,6 +1026,7 @@ $$;
 -- 7.2 Sütun Bazlı Gizlilik Sağlayan Üye Listeleme RPC'si
 -- Üye rolündeki kullanıcılar için diğer üyelerin telefon, öğrenci no, bölüm, İSG durumu ve İSG linki
 -- veritabanı seviyesinde NULL olarak maskelenir; kendi satırı tam döner.
+DROP FUNCTION IF EXISTS public.get_team_members_safe(uuid);
 CREATE OR REPLACE FUNCTION public.get_team_members_safe(p_team_id uuid)
 RETURNS TABLE (
   id uuid,
@@ -954,6 +1035,7 @@ RETURNS TABLE (
   role public.member_role,
   phone text,
   email text,
+  secondary_email text,
   student_no text,
   department text,
   isg_status boolean,
@@ -988,13 +1070,47 @@ BEGIN
     m.team_id,
     m.full_name,
     m.role,
-    CASE WHEN v_full_access OR lower(coalesce(m.email, '')) = v_email THEN m.phone ELSE NULL END AS phone,
+    CASE
+      WHEN v_full_access
+        OR (m.email IS NOT NULL AND lower(m.email) = v_email)
+        OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+      THEN m.phone
+      ELSE NULL
+    END AS phone,
     m.email,
-    CASE WHEN v_full_access OR lower(coalesce(m.email, '')) = v_email THEN m.student_no ELSE NULL END AS student_no,
-    CASE WHEN v_full_access OR lower(coalesce(m.email, '')) = v_email THEN m.department ELSE NULL END AS department,
-    CASE WHEN v_full_access OR lower(coalesce(m.email, '')) = v_email THEN m.isg_status ELSE NULL END AS isg_status,
-    CASE WHEN v_full_access OR lower(coalesce(m.email, '')) = v_email THEN m.isg_form_link ELSE NULL END AS isg_form_link,
-    (lower(coalesce(m.email, '')) = v_email) AS is_self,
+    m.secondary_email,
+    CASE
+      WHEN v_full_access
+        OR (m.email IS NOT NULL AND lower(m.email) = v_email)
+        OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+      THEN m.student_no
+      ELSE NULL
+    END AS student_no,
+    CASE
+      WHEN v_full_access
+        OR (m.email IS NOT NULL AND lower(m.email) = v_email)
+        OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+      THEN m.department
+      ELSE NULL
+    END AS department,
+    CASE
+      WHEN v_full_access
+        OR (m.email IS NOT NULL AND lower(m.email) = v_email)
+        OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+      THEN m.isg_status
+      ELSE NULL
+    END AS isg_status,
+    CASE
+      WHEN v_full_access
+        OR (m.email IS NOT NULL AND lower(m.email) = v_email)
+        OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+      THEN m.isg_form_link
+      ELSE NULL
+    END AS isg_form_link,
+    (
+      (m.email IS NOT NULL AND lower(m.email) = v_email)
+      OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+    ) AS is_self,
     m.created_at,
     m.updated_at
   FROM public.members m
@@ -1076,12 +1192,12 @@ BEGIN
   LIMIT 1;
 
   INSERT INTO public.former_members (
-    full_name, tc_no, role, phone, email, student_no, department,
+    full_name, tc_no, role, phone, email, secondary_email, student_no, department,
     isg_status, isg_form_link, team_id, team_name, team_category,
     joined_at, left_at, removed_by_email, season_name
   ) VALUES (
     v_member.full_name, v_tc_no, v_member.role::text, v_member.phone,
-    v_member.email, v_member.student_no, v_member.department,
+    v_member.email, v_member.secondary_email, v_member.student_no, v_member.department,
     v_member.isg_status, v_member.isg_form_link, v_member.team_id,
     coalesce(v_team_name, 'Bilinmeyen Takım'), coalesce(v_team_category, ''),
     v_member.created_at, now(), v_admin_email, coalesce(v_season_name, '2026-2027')
@@ -1153,9 +1269,14 @@ BEGIN
     v_read_captain := CASE WHEN v_recipient IS NOT NULL THEN true ELSE false END;
   ELSIF public.is_captain_of_team(p_team_id) THEN
     v_sender_role := 'captain';
-    SELECT full_name INTO v_sender_name
-    FROM public.members
-    WHERE team_id = p_team_id AND lower(email) = v_email AND role = 'Takım Kaptanı'
+    SELECT m.full_name INTO v_sender_name
+    FROM public.members m
+    WHERE m.team_id = p_team_id
+      AND m.role = 'Takım Kaptanı'
+      AND (
+        (m.email IS NOT NULL AND lower(m.email) = v_email)
+        OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+      )
     LIMIT 1;
     v_read_admin := false;
     v_read_captain := true;
@@ -1208,6 +1329,23 @@ BEGIN
       AND (
         recipient_email IS NULL
         OR lower(sender_email) = v_email
+        OR (
+          sender_role = 'captain'
+          AND EXISTS (
+            SELECT 1
+            FROM public.members m
+            WHERE m.team_id = p_team_id
+              AND m.role = 'Takım Kaptanı'
+              AND (
+                (m.email IS NOT NULL AND lower(m.email) = v_email)
+                OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+              )
+              AND (
+                (m.email IS NOT NULL AND lower(m.email) = lower(team_messages.sender_email))
+                OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = lower(team_messages.sender_email))
+              )
+          )
+        )
       );
     GET DIAGNOSTICS v_updated = ROW_COUNT;
     RETURN v_updated;
@@ -1247,6 +1385,7 @@ DECLARE
   v_new_team_name text;
   v_role_text text;
   v_new_email text;
+  v_new_secondary_email text;
   v_projected_captains integer;
   v_added_captains integer := 0;
   v_removed_captains integer := 0;
@@ -1276,9 +1415,14 @@ BEGIN
     RAISE EXCEPTION 'Önceki talebiniz onay bekliyor. Yeni talep gönderemezsiniz.';
   END IF;
 
-  SELECT full_name INTO v_submitter_name
-  FROM public.members
-  WHERE team_id = p_team_id AND lower(email) = v_email AND role = 'Takım Kaptanı'
+  SELECT m.full_name INTO v_submitter_name
+  FROM public.members m
+  WHERE m.team_id = p_team_id
+    AND m.role = 'Takım Kaptanı'
+    AND (
+      (m.email IS NOT NULL AND lower(m.email) = v_email)
+      OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+    )
   LIMIT 1;
 
   SELECT count(*) INTO v_current_captains
@@ -1362,13 +1506,31 @@ BEGIN
         -- Enum geçerliliğini doğrula
         PERFORM v_role_text::public.member_role;
         v_new_email := NULLIF(lower(trim(coalesce(v_after ->> 'email', ''))), '');
+        v_new_secondary_email := NULLIF(lower(trim(coalesce(v_after ->> 'secondary_email', ''))), '');
+
+        IF v_new_email IS NULL AND v_new_secondary_email IS NOT NULL THEN
+          v_new_email := v_new_secondary_email;
+          v_new_secondary_email := NULL;
+        END IF;
 
         IF trim(coalesce(v_after ->> 'full_name', '')) = '' THEN
           RAISE EXCEPTION 'Üye Ad-Soyad alanı boş olamaz.';
         END IF;
 
+        IF v_new_email IS NOT NULL AND v_new_email !~* '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN
+          RAISE EXCEPTION 'Geçerli bir ana e-posta adresi giriniz.';
+        END IF;
+
+        IF v_new_secondary_email IS NOT NULL AND v_new_secondary_email !~* '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN
+          RAISE EXCEPTION 'Geçerli bir ek e-posta adresi giriniz.';
+        END IF;
+
+        IF v_new_email IS NOT NULL AND v_new_secondary_email IS NOT NULL AND v_new_email = v_new_secondary_email THEN
+          RAISE EXCEPTION 'Ana e-posta ve ek e-posta aynı olamaz.';
+        END IF;
+
         IF v_role_text = 'Takım Kaptanı' THEN
-          IF v_new_email IS NULL OR v_new_email !~* '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN
+          IF v_new_email IS NULL THEN
             RAISE EXCEPTION 'Takım Kaptanı için geçerli bir e-posta adresi zorunludur.';
           END IF;
           v_added_captains := v_added_captains + 1;
@@ -1379,6 +1541,7 @@ BEGIN
           'role', v_role_text,
           'phone', NULLIF(trim(coalesce(v_after ->> 'phone', '')), ''),
           'email', v_new_email,
+          'secondary_email', v_new_secondary_email,
           'student_no', NULLIF(trim(coalesce(v_after ->> 'student_no', '')), ''),
           'department', NULLIF(trim(coalesce(v_after ->> 'department', '')), '')
         );
@@ -1402,15 +1565,31 @@ BEGIN
         v_role_text := coalesce(v_after ->> 'role', v_existing_member.role::text);
         PERFORM v_role_text::public.member_role;
         v_new_email := NULLIF(lower(trim(coalesce(v_after ->> 'email', ''))), '');
+        v_new_secondary_email := NULLIF(lower(trim(coalesce(v_after ->> 'secondary_email', ''))), '');
+
+        IF v_new_email IS NULL AND v_new_secondary_email IS NOT NULL THEN
+          v_new_email := v_new_secondary_email;
+          v_new_secondary_email := NULL;
+        END IF;
 
         IF trim(coalesce(v_after ->> 'full_name', '')) = '' THEN
           RAISE EXCEPTION 'Üye Ad-Soyad alanı boş olamaz.';
         END IF;
 
-        IF v_role_text = 'Takım Kaptanı' THEN
-          IF v_new_email IS NULL OR v_new_email !~* '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN
-            RAISE EXCEPTION 'Takım Kaptanı için geçerli bir e-posta adresi zorunludur.';
-          END IF;
+        IF v_new_email IS NOT NULL AND v_new_email !~* '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN
+          RAISE EXCEPTION 'Geçerli bir ana e-posta adresi giriniz.';
+        END IF;
+
+        IF v_new_secondary_email IS NOT NULL AND v_new_secondary_email !~* '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN
+          RAISE EXCEPTION 'Geçerli bir ek e-posta adresi giriniz.';
+        END IF;
+
+        IF v_new_email IS NOT NULL AND v_new_secondary_email IS NOT NULL AND v_new_email = v_new_secondary_email THEN
+          RAISE EXCEPTION 'Ana e-posta ve ek e-posta aynı olamaz.';
+        END IF;
+
+        IF v_role_text = 'Takım Kaptanı' AND v_new_email IS NULL THEN
+          RAISE EXCEPTION 'Takım Kaptanı için geçerli bir e-posta adresi zorunludur.';
         END IF;
 
         IF v_existing_member.role::text <> 'Takım Kaptanı' AND v_role_text = 'Takım Kaptanı' THEN
@@ -1424,6 +1603,7 @@ BEGIN
           'role', v_existing_member.role::text,
           'phone', v_existing_member.phone,
           'email', v_existing_member.email,
+          'secondary_email', v_existing_member.secondary_email,
           'student_no', v_existing_member.student_no,
           'department', v_existing_member.department
         );
@@ -1433,6 +1613,7 @@ BEGIN
           'role', v_role_text,
           'phone', NULLIF(trim(coalesce(v_after ->> 'phone', '')), ''),
           'email', v_new_email,
+          'secondary_email', v_new_secondary_email,
           'student_no', NULLIF(trim(coalesce(v_after ->> 'student_no', '')), ''),
           'department', NULLIF(trim(coalesce(v_after ->> 'department', '')), '')
         );
@@ -1466,6 +1647,7 @@ BEGIN
           'role', v_existing_member.role::text,
           'phone', v_existing_member.phone,
           'email', v_existing_member.email,
+          'secondary_email', v_existing_member.secondary_email,
           'student_no', v_existing_member.student_no,
           'department', v_existing_member.department
         );
@@ -1606,13 +1788,14 @@ BEGIN
 
         IF v_item.action_type = 'create' THEN
           INSERT INTO public.members (
-            team_id, full_name, role, phone, email, student_no, department, isg_status, isg_form_link
+            team_id, full_name, role, phone, email, secondary_email, student_no, department, isg_status, isg_form_link
           ) VALUES (
             v_req.team_id,
             trim(v_item.after_data ->> 'full_name'),
             (v_item.after_data ->> 'role')::public.member_role,
             NULLIF(trim(coalesce(v_item.after_data ->> 'phone', '')), ''),
             NULLIF(lower(trim(coalesce(v_item.after_data ->> 'email', ''))), ''),
+            NULLIF(lower(trim(coalesce(v_item.after_data ->> 'secondary_email', ''))), ''),
             NULLIF(trim(coalesce(v_item.after_data ->> 'student_no', '')), ''),
             NULLIF(trim(coalesce(v_item.after_data ->> 'department', '')), ''),
             false,
@@ -1620,13 +1803,18 @@ BEGIN
           );
 
         ELSIF v_item.action_type = 'update' THEN
-          -- İSG alanlarına kesinlikle dokunulmaz
+          -- İSG alanlarına kesinlikle dokunulmaz; YALNIZCA mevcut satır üzerinde UPDATE (asla former_members'a yazmaz)
           UPDATE public.members
           SET
             full_name = trim(coalesce(v_item.after_data ->> 'full_name', full_name)),
             role = coalesce((v_item.after_data ->> 'role')::public.member_role, role),
             phone = NULLIF(trim(coalesce(v_item.after_data ->> 'phone', '')), ''),
             email = NULLIF(lower(trim(coalesce(v_item.after_data ->> 'email', ''))), ''),
+            secondary_email = CASE
+              WHEN v_item.after_data ? 'secondary_email'
+                THEN NULLIF(lower(trim(coalesce(v_item.after_data ->> 'secondary_email', ''))), '')
+              ELSE secondary_email
+            END,
             student_no = NULLIF(trim(coalesce(v_item.after_data ->> 'student_no', '')), ''),
             department = NULLIF(trim(coalesce(v_item.after_data ->> 'department', '')), '')
           WHERE id = v_item.target_id AND team_id = v_req.team_id;
@@ -1793,6 +1981,7 @@ BEGIN
             'role', m.role::text,
             'phone', m.phone,
             'email', m.email,
+            'secondary_email', m.secondary_email,
             'student_no', m.student_no,
             'department', m.department,
             'isg_status', m.isg_status,
@@ -1820,6 +2009,7 @@ BEGIN
         'role', fm.role,
         'phone', fm.phone,
         'email', fm.email,
+        'secondary_email', fm.secondary_email,
         'student_no', fm.student_no,
         'department', fm.department,
         'isg_status', fm.isg_status,

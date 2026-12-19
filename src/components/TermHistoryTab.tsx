@@ -10,7 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { AcademicTerm, TermSnapshot } from '../types/database';
-import { IsgBadge, RoleBadge, TeamStatusBadge } from './StatusBadge';
+import { IsgBadge, MemberEmailCell, RoleBadge, TeamStatusBadge } from './StatusBadge';
 
 interface TermHistoryTabProps {
   terms: AcademicTerm[];
@@ -304,8 +304,14 @@ export function TermHistoryTab({
                                                 <RoleBadge role={m.role as never} />
                                               </td>
                                               <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
-                                                <div>{m.phone || '—'}</div>
-                                                <div className="text-slate-400">{m.email || '—'}</div>
+                                                <div className="flex flex-col gap-0.5">
+                                                  <div>{m.phone || '—'}</div>
+                                                  <MemberEmailCell
+                                                    email={m.email}
+                                                    secondaryEmail={m.secondary_email}
+                                                    muted
+                                                  />
+                                                </div>
                                               </td>
                                               <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
                                                 <div>{m.student_no || '—'}</div>

@@ -4,7 +4,8 @@ import { fetchTeamMembersSafe, fetchTeams } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import type { Member, Team } from '../types/database';
 import { Navbar } from './Navbar';
-import { IsgBadge, RoleBadge, TeamStatusBadge } from './StatusBadge';
+import { IsgBadge, MemberEmailCell, RoleBadge, TeamStatusBadge } from './StatusBadge';
+import { getMemberEmailList } from '../lib/emailUtils';
 import { AdminContactFooter } from './AdminContactFooter';
 
 interface MemberViewProps {
@@ -77,7 +78,12 @@ export function MemberView({
     if (!selectedTeamId) return;
 
     if (isPreviewMode && previewTarget && previewData) {
-      const targetEmail = previewTarget.email.trim().toLowerCase();
+      const targetEmailSet = new Set(
+        (previewTarget.allEmails && previewTarget.allEmails.length > 0
+          ? previewTarget.allEmails
+          : getMemberEmailList(previewTarget.email, previewTarget.secondaryEmail)
+        ).map((e) => e.trim().toLowerCase()),
+      );
       const targetIds = new Set(previewTarget.memberIds);
 
       const simulatedMembers = previewData.members
@@ -88,15 +94,17 @@ export function MemberView({
           return a.full_name.localeCompare(b.full_name, 'tr');
         })
         .map<Member>((m) => {
+          const memberEmails = getMemberEmailList(m.email, m.secondary_email);
           const isSelf =
             targetIds.has(m.id) ||
-            (targetEmail !== '' && (m.email ?? '').trim().toLowerCase() === targetEmail);
+            memberEmails.some((em) => targetEmailSet.has(em));
           return {
             id: m.id,
             team_id: m.team_id,
             full_name: m.full_name,
             role: m.role,
             email: m.email,
+            secondary_email: m.secondary_email ?? null,
             phone: isSelf ? m.phone : null,
             student_no: isSelf ? m.student_no : null,
             department: isSelf ? m.department : null,
@@ -231,8 +239,8 @@ export function MemberView({
                       <td className="px-4 py-3 whitespace-nowrap">
                         <RoleBadge role={m.role} />
                       </td>
-                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {m.email || '—'}
+                      <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                        <MemberEmailCell email={m.email} secondaryEmail={m.secondary_email} />
                       </td>
                       <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                         {m.is_self ? (m.phone || '—') : <span className="text-xs text-slate-400">Gizli</span>}

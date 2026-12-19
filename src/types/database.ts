@@ -131,6 +131,7 @@ export interface Member {
   role: MemberRole;
   phone: string | null;
   email: string | null;
+  secondary_email?: string | null;
   student_no: string | null;
   department: string | null;
   isg_status: boolean | null;
@@ -149,6 +150,7 @@ export interface FormerMember {
   role: string;
   phone: string | null;
   email: string | null;
+  secondary_email?: string | null;
   student_no: string | null;
   department: string | null;
   isg_status: boolean;
@@ -248,6 +250,7 @@ export interface TermSnapshotMember {
   role: string;
   phone: string | null;
   email: string | null;
+  secondary_email?: string | null;
   student_no: string | null;
   department: string | null;
   isg_status: boolean;

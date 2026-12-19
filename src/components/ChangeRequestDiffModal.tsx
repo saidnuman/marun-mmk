@@ -11,6 +11,7 @@ const FIELD_LABELS: Record<string, string> = {
   role: 'Görev',
   phone: 'Telefon',
   email: 'E-posta',
+  secondary_email: 'Ek E-posta',
   student_no: 'Öğrenci No',
   department: 'Bölüm',
   status: 'Takım Durumu',
@@ -257,20 +258,46 @@ export function ChangeRequestDiffModal({ request, onClose, onResolved }: ChangeR
 
                 {item.action_type === 'update' && (
                   <div className="space-y-1.5 text-xs">
-                    {diffs.map((d) => (
-                      <div key={d.key} className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium text-slate-600 dark:text-slate-400">
-                          {FIELD_LABELS[d.key] ?? d.key}:
-                        </span>
-                        <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-700 line-through dark:bg-rose-950/60 dark:text-rose-300">
-                          {d.before}
-                        </span>
-                        <ArrowRight className="h-3 w-3 text-slate-400 shrink-0" />
-                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                          {d.after}
-                        </span>
-                      </div>
-                    ))}
+                    {diffs.map((d) => {
+                      const isAdded = d.before === '—' && d.after !== '—';
+                      const isRemoved = d.before !== '—' && d.after === '—';
+                      const label = FIELD_LABELS[d.key] ?? d.key;
+
+                      if (d.key === 'secondary_email' && isAdded) {
+                        return (
+                          <div key={d.key} className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                              + Ek E-posta eklendi:
+                            </span>
+                            <span className="font-medium text-emerald-700 dark:text-emerald-300">{d.after}</span>
+                          </div>
+                        );
+                      }
+
+                      if (d.key === 'secondary_email' && isRemoved) {
+                        return (
+                          <div key={d.key} className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-rose-50 px-1.5 py-0.5 font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                              − Ek E-posta kaldırıldı:
+                            </span>
+                            <span className="line-through text-rose-700 dark:text-rose-300">{d.before}</span>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div key={d.key} className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-slate-600 dark:text-slate-400">{label}:</span>
+                          <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-700 line-through dark:bg-rose-950/60 dark:text-rose-300">
+                            {d.before}
+                          </span>
+                          <ArrowRight className="h-3 w-3 text-slate-400 shrink-0" />
+                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                            {d.after}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

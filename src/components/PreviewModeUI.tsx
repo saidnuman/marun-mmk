@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Eye, LogOut, Search, Shield, ShieldCheck, User, X } from 'lucide-react';
 import { useAuth, type PreviewTarget } from '../contexts/AuthContext';
+import { getMemberEmailList } from '../lib/emailUtils';
 import type { Member, SuperAdmin, Team } from '../types/database';
 
 interface PreviewPickerModalProps {
@@ -51,11 +52,26 @@ function buildPreviewTargets(
     }
   }
 
-  // Group by normalized email when present; otherwise by member.id
+  // Group by any matching normalized email (primary OR secondary); otherwise by member.id
   const groups = new Map<string, Member[]>();
+  const emailToGroupKey = new Map<string, string>();
+
   for (const m of allMembers) {
-    const normEmail = (m.email ?? '').trim().toLowerCase();
-    const key = normEmail ? `email:${normEmail}` : `id:${m.id}`;
+    const emails = getMemberEmailList(m.email, m.secondary_email);
+    let key: string | undefined;
+    for (const em of emails) {
+      const found = emailToGroupKey.get(em);
+      if (found) {
+        key = found;
+        break;
+      }
+    }
+    if (!key) {
+      key = emails.length > 0 ? `email:${emails[0]}` : `id:${m.id}`;
+    }
+    for (const em of emails) {
+      emailToGroupKey.set(em, key);
+    }
     const list = groups.get(key) ?? [];
     list.push(m);
     groups.set(key, list);
@@ -66,7 +82,15 @@ function buildPreviewTargets(
     const isCaptain = captainRows.length > 0;
 
     const primaryRow = isCaptain ? captainRows[0] : rows[0];
-    const normEmail = (primaryRow.email ?? '').trim().toLowerCase();
+    const allEmailsSet = new Set<string>();
+    for (const r of rows) {
+      for (const em of getMemberEmailList(r.email, r.secondary_email)) {
+        allEmailsSet.add(em);
+      }
+    }
+    const allEmails = Array.from(allEmailsSet);
+    const normEmail = allEmails[0] ?? '';
+    const secondaryEmail = allEmails[1] ?? null;
 
     const captainTeamIds = Array.from(new Set(captainRows.map((r) => r.team_id)));
     const memberTeamIds = Array.from(new Set(rows.map((r) => r.team_id)));
@@ -102,6 +126,8 @@ function buildPreviewTargets(
       key,
       fullName: primaryRow.full_name,
       email: normEmail,
+      secondaryEmail,
+      allEmails,
       memberIds: rows.map((r) => r.id),
       effectiveRole: isCaptain ? 'captain' : 'member',
       roleBadgeLabel,
@@ -158,6 +184,8 @@ export function PreviewPickerModal({
       return (
         t.fullName.toLocaleLowerCase('tr').includes(q) ||
         t.email.toLocaleLowerCase('tr').includes(q) ||
+        (t.secondaryEmail ?? '').toLocaleLowerCase('tr').includes(q) ||
+        (t.allEmails ?? []).some((em) => em.toLocaleLowerCase('tr').includes(q)) ||
         t.teamNames.some((name) => name.toLocaleLowerCase('tr').includes(q)) ||
         t.roleDetailLabel.toLocaleLowerCase('tr').includes(q)
       );
@@ -293,7 +321,9 @@ export function PreviewPickerModal({
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
                     {target.teamNames.length > 0 ? target.teamNames.join(', ') : 'Takım bilgisi yok'}
-                    {target.email ? ` • ${target.email}` : ''}
+                    {target.email
+                      ? ` • ${target.email}${target.secondaryEmail ? `, ${target.secondaryEmail}` : ''}`
+                      : ' • E-posta yok (Google ile giriş yapamaz)'}
                   </p>
                 </div>
                 <span className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
@@ -337,6 +367,12 @@ export function PreviewFloatingBadge() {
       <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
         Bu bölüm sadece test amaçlıdır; diğer rollerle empati sağlar, hiçbir değişiklik veritabanına kaydedilmez.
       </p>
+
+      {!previewTarget.email && !previewTarget.secondaryEmail && (
+        <p className="mt-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300">
+          Bu üyenin e-postası kayıtlı değil (Google ile giriş yapamaz)
+        </p>
+      )}
 
       <div className="mt-2.5 flex justify-end">
         <button
