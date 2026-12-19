@@ -37,6 +37,7 @@ interface DriveSyncModalProps {
   formerMembers: FormerMember[];
   initialFolderId: string;
   onClose: () => void;
+  onFolderSaved?: (folderId: string) => void;
   onSyncComplete: () => Promise<void>;
 }
 
@@ -47,6 +48,7 @@ export function DriveSyncModal({
   formerMembers,
   initialFolderId,
   onClose,
+  onFolderSaved,
   onSyncComplete,
 }: DriveSyncModalProps) {
   const { profile } = useAuth();
@@ -102,6 +104,7 @@ export function DriveSyncModal({
       const cleanId = extractDriveFolderId(folderInput);
       setFolderInput(cleanId);
       await saveAppSetting('drive_folder_id', cleanId);
+      onFolderSaved?.(cleanId);
       showToast('Ana Google Drive klasör ID kaydedildi.', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Klasör ID kaydedilemedi.', 'error');
@@ -132,6 +135,7 @@ export function DriveSyncModal({
       setFolderInput(cleanId);
       if (cleanId !== extractDriveFolderId(initialFolderId)) {
         await saveAppSetting('drive_folder_id', cleanId);
+        onFolderSaved?.(cleanId);
       }
 
       if (options?.forceReauth) {
@@ -268,8 +272,8 @@ export function DriveSyncModal({
         <div className="overflow-y-auto p-5 space-y-4">
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300 space-y-1">
             <p>
-              • Yalnızca <code className="font-semibold">drive.file</code> izni istenir; paylaşılan klasörler
-              desteklenir.
+              • Uygulama, yalnızca burada tanımlanan MMK ana klasörü ve onun altındaki dönem/takım klasörleri
+              içinde okuma ve güncelleme yapar; Drive'ınızdaki diğer dosya ve klasörlere dokunmaz.
             </p>
             <p>
               • Dönem klasörü (<code className="font-semibold">{activeTerm?.label ?? 'YYYY-YYYY'}/</code>) içinde:{' '}

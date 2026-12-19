@@ -1412,6 +1412,9 @@ export function SuperAdminView() {
           formerMembers={formerMembers}
           initialFolderId={settings.drive_folder_id || ''}
           onClose={() => setDriveModalOpen(false)}
+          onFolderSaved={(folderId) =>
+            setSettings((prev) => ({ ...prev, drive_folder_id: folderId }))
+          }
           onSyncComplete={loadAllData}
         />
       )}

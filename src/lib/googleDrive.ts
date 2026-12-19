@@ -25,7 +25,7 @@ declare global {
   }
 }
 
-const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
@@ -71,7 +71,10 @@ export function extractDriveFolderId(raw: string): string {
     return idParamMatch[1];
   }
 
-  return trimmed.replace(/^\/+|\/+$/g, '');
+  return trimmed
+    .split(/[?&#]/)[0]
+    .replace(/^\/+|\/+$/g, '')
+    .trim();
 }
 
 function loadGisScript(): Promise<void> {
@@ -152,7 +155,12 @@ function parseFriendlyDriveError(status: number, rawBody: string, contextLabel: 
     return 'Google Drive oturum süreniz dolmuş veya erişim yetkisi geçersiz. Lütfen yeniden yetkilendirin.';
   }
   if (status === 403) {
-    return `${contextLabel}: Google Drive erişim izni yetersiz (403). Klasör paylaşım yetkisini kontrol edin.`;
+    const isInsufficientScope =
+      /insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(rawBody);
+    if (isInsufficientScope) {
+      return `${contextLabel}: Google Drive erişim kapsamı yetersiz (403). Lütfen "Google Drive Yeniden Yetkilendir" ile yeni izinleri onaylayın.`;
+    }
+    return `${contextLabel}: Google Drive erişim izni yetersiz (403). Klasör paylaşım yetkisini kontrol edin veya yeniden yetkilendirin.`;
   }
   if (status === 404) {
     return `${contextLabel}: Hedef Drive öğesi bulunamadı (404).`;
@@ -186,6 +194,12 @@ async function fetchDriveWithRetry(
         clearDriveAccessToken();
         const body = await res.text().catch(() => '');
         throw new DriveApiError(parseFriendlyDriveError(401, body, contextLabel), 401, true);
+      }
+
+      if (res.status === 403) {
+        clearDriveAccessToken();
+        const body = await res.text().catch(() => '');
+        throw new DriveApiError(parseFriendlyDriveError(403, body, contextLabel), 403, true);
       }
 
       if (allowNotFound && res.status === 404) {
@@ -270,6 +284,7 @@ async function getDriveItemMetadata(
   accessToken: string,
   itemId: string,
   contextLabel: string,
+  isRootCheck = false,
 ): Promise<DriveItemMeta | null> {
   const url =
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(itemId)}` +
@@ -286,6 +301,14 @@ async function getDriveItemMetadata(
   );
 
   if (res.status === 404) {
+    const rawErrorBody = await res.text().catch(() => '');
+    const logFn = isRootCheck ? console.error : console.warn;
+    logFn('[GoogleDrive] 404 Not Found:', {
+      contextLabel,
+      itemId,
+      status: res.status,
+      rawErrorBody,
+    });
     return null;
   }
 
@@ -598,13 +621,25 @@ export async function syncAllToGoogleDrive(params: {
 
   const cleanRoot = extractDriveFolderId(params.rootDriveFolderId);
 
-  // 1) Ana Klasör Doğrulaması (ayarlıysa var olduğu ve trashed === false olduğu kesin doğrulanır)
+  // 1) Ana Klasör Doğrulaması (ayarlıysa var olduğu, çöpte olmadığı ve klasör olduğu kesin doğrulanır)
   if (cleanRoot) {
-    const rootMeta = await getDriveItemMetadata(accessToken, cleanRoot, 'Ana Drive Klasörü');
-    if (!rootMeta || rootMeta.trashed === true || rootMeta.mimeType !== FOLDER_MIME) {
+    const rootMeta = await getDriveItemMetadata(accessToken, cleanRoot, 'Ana Drive Klasörü', true);
+    if (!rootMeta) {
       throw new DriveApiError(
-        "Ana Drive klasörü bulunamadı veya erişim yetkiniz yok. Lütfen klasör ID'sini kontrol edin.",
+        "Ana Drive klasörü bulunamadı veya bu Google hesabının klasöre erişim yetkisi yok. Klasör ID'sini ve klasörde Düzenleyici (Editor) yetkiniz olduğunu kontrol edin.",
         404,
+      );
+    }
+    if (rootMeta.trashed === true) {
+      throw new DriveApiError(
+        "Seçili Ana Drive klasörü Google Drive çöp kutusunda. Lütfen klasörü geri yükleyin veya farklı bir klasör ID'si girin.",
+        404,
+      );
+    }
+    if (rootMeta.mimeType !== FOLDER_MIME) {
+      throw new DriveApiError(
+        "Girilen Google Drive ID'si bir klasöre ait değil. Lütfen dosya yerine bir klasör linki veya ID'si girin.",
+        400,
       );
     }
   }
