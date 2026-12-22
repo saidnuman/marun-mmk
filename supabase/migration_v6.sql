@@ -2748,3 +2748,6 @@ BEGIN
   END IF;
 END
 $$;
+
+-- PostgREST şema önbelleğini yenile
+NOTIFY pgrst, 'reload schema';
