@@ -1,0 +1,33 @@
+============================================================
+DİKKAT! - MMK YÖNETİM PANELİ GOOGLE DRIVE KLASÖRÜ
+============================================================
+
+Bu klasördeki Excel (.xlsx) dosyaları, MMK Yönetim Paneli
+tarafından otomatik olarak oluşturulmakta ve güncellenmektedir.
+
+1. ELLE DÜZENLEME YAPMAYIN
+Aşağıdaki sistem Excel dosyalarının içinde kesinlikle elle
+değişiklik yapmayınız:
+  - MMK_TAKIMLAR_...xlsx
+  - Takimlar/<TakımAdı>_...xlsx
+  - eski_uyeler_...xlsx
+
+Bu dosyalarda yapılan manuel değişiklikler, panel üzerinden
+yapılacak bir sonraki "Drive Güncelle" işleminde uyarı
+vermeden silinir (üzerine yazılır).
+
+2. GÜNCELLEMELERİ PANEL ÜZERİNDEN YAPIN
+Tüm üye, görev, İSG ve takım güncellemeleri mutlaka
+MMK Yönetim Paneli üzerinden yapılmalıdır:
+https://saidnuman.github.io/marun-mmk/
+
+3. EK DOSYA VE KLASÖR EKLEME
+Bu klasörün içine kulübe ait farklı dosyalar (PDF, sunum,
+görsel, duyuru vb.) veya yeni alt klasörler eklemenizde
+hiçbir sakınca yoktur. Sistem yalnızca kendi oluşturduğu
+Excel dosyalarına müdahale eder.
+
+(Not: Kendi eklediğiniz dosyalara "MMK_TAKIMLAR_",
+"eski_uyeler_" veya "<TakımAdı>_<dönem>_" öneklerini
+vermemeye dikkat ediniz.)
+============================================================
