@@ -131,17 +131,37 @@ CREATE TABLE IF NOT EXISTS public.change_request_items (
   resolved_at timestamptz
 );
 
--- 2.8 Süper Admin <-> Takım Kaptanları Mini Sohbet
-CREATE TABLE IF NOT EXISTS public.team_messages (
+-- 2.8 İzole ve Gruplu Mesajlaşma Mimarisi (v7)
+CREATE TABLE IF NOT EXISTS public.conversations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  team_id uuid NOT NULL REFERENCES public.teams(id) ON DELETE CASCADE,
-  sender_email text NOT NULL,
+  type text NOT NULL CHECK (type IN ('direct', 'team_group', 'super_admin_group')),
+  team_id uuid REFERENCES public.teams(id) ON DELETE SET NULL,
+  direct_key text UNIQUE,
+  is_archived boolean NOT NULL DEFAULT false,
+  archived_reason text,
+  last_message_at timestamptz NOT NULL DEFAULT now(),
+  last_message_preview text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.conversation_participants (
+  conversation_id uuid NOT NULL REFERENCES public.conversations(id) ON DELETE CASCADE,
+  user_email text NOT NULL CHECK (user_email = lower(trim(user_email))),
+  user_name text,
+  participant_role text,
+  last_read_at timestamptz NOT NULL DEFAULT now(),
+  cleared_at timestamptz,
+  joined_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (conversation_id, user_email)
+);
+
+CREATE TABLE IF NOT EXISTS public.messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id uuid NOT NULL REFERENCES public.conversations(id) ON DELETE CASCADE,
+  sender_email text NOT NULL CHECK (sender_email = lower(trim(sender_email))),
   sender_name text NOT NULL,
-  sender_role text NOT NULL CHECK (sender_role IN ('super_admin', 'captain')),
-  recipient_email text,
-  content text NOT NULL CHECK (char_length(trim(content)) > 0 AND char_length(content) <= 1000),
-  read_by_admin boolean NOT NULL DEFAULT false,
-  read_by_captain boolean NOT NULL DEFAULT false,
+  content text NOT NULL CHECK (char_length(content) <= 1000),
+  is_deleted boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -225,17 +245,18 @@ CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2.14 Kurucu <-> Tam Yetkili Süper Admin Doğrudan Sohbet & Hata Bildirim Kanalı (v6)
-CREATE TABLE IF NOT EXISTS public.admin_direct_messages (
+-- 2.14 Global Hata ve Geri Bildirim Sistemi (v7 — Tek Yönlü Kurucu Kutusu)
+CREATE TABLE IF NOT EXISTS public.error_feedback_reports (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  admin_email text NOT NULL CHECK (admin_email = lower(trim(admin_email))),
-  sender_email text NOT NULL,
-  sender_name text NOT NULL,
-  sender_role text NOT NULL CHECK (sender_role IN ('founder', 'full_admin')),
-  content text NOT NULL CHECK (char_length(trim(content)) > 0 AND char_length(content) <= 2000),
-  is_error_report boolean NOT NULL DEFAULT false,
-  read_by_founder boolean NOT NULL DEFAULT false,
-  read_by_admin boolean NOT NULL DEFAULT false,
+  report_type text NOT NULL CHECK (report_type IN ('system_error', 'user_feedback')),
+  reporter_email text NOT NULL,
+  reporter_name text,
+  reporter_role text,
+  context_page text NOT NULL DEFAULT 'Genel',
+  error_details text CHECK (error_details IS NULL OR char_length(error_details) <= 1500),
+  user_note text CHECK (user_note IS NULL OR char_length(user_note) <= 1500),
+  is_read boolean NOT NULL DEFAULT false,
+  is_resolved boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -256,9 +277,12 @@ CREATE INDEX IF NOT EXISTS idx_members_team_role ON public.members (team_id, rol
 CREATE INDEX IF NOT EXISTS idx_change_requests_team_id ON public.change_requests (team_id);
 CREATE INDEX IF NOT EXISTS idx_change_requests_status ON public.change_requests (status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_change_request_items_request_id ON public.change_request_items (request_id);
-CREATE INDEX IF NOT EXISTS idx_team_messages_team_created ON public.team_messages (team_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_team_messages_unread_admin ON public.team_messages (team_id) WHERE read_by_admin = false;
-CREATE INDEX IF NOT EXISTS idx_team_messages_unread_captain ON public.team_messages (team_id) WHERE read_by_captain = false;
+CREATE INDEX IF NOT EXISTS idx_messages_conv_created ON public.messages (conversation_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_conv_part_email ON public.conversation_participants (user_email, conversation_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_last_msg ON public.conversations (last_message_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_unique_team_group ON public.conversations (team_id) WHERE type = 'team_group' AND team_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_unique_sa_group ON public.conversations (type) WHERE type = 'super_admin_group';
+CREATE INDEX IF NOT EXISTS idx_reports_status_created ON public.error_feedback_reports (is_read, is_resolved, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_former_members_left_at ON public.former_members (left_at DESC);
 CREATE INDEX IF NOT EXISTS idx_former_members_team_id ON public.former_members (team_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_academic_terms_single_active
@@ -266,9 +290,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_academic_terms_single_active
   WHERE is_active = true;
 CREATE INDEX IF NOT EXISTS idx_academic_terms_start_year ON public.academic_terms (start_year DESC);
 CREATE INDEX IF NOT EXISTS idx_term_snapshots_created_at ON public.term_snapshots (created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_admin_direct_messages_admin_created ON public.admin_direct_messages (lower(admin_email), created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_admin_direct_messages_unread_founder ON public.admin_direct_messages (lower(admin_email)) WHERE read_by_founder = false;
-CREATE INDEX IF NOT EXISTS idx_admin_direct_messages_unread_admin ON public.admin_direct_messages (lower(admin_email)) WHERE read_by_admin = false;
 
 -- Bekleyen Talep Kilidi (Çakışma Önleme): Bir takım için aynı anda yalnızca 1 açık talep olabilir
 CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_change_request_per_team
@@ -449,8 +470,8 @@ BEGIN
         AND can_manage_admins = false
         AND (TG_OP = 'INSERT' OR id <> OLD.id);
 
-      IF v_std_count >= 2 THEN
-        RAISE EXCEPTION 'Kurucu ve Tam Yetkililer dışında en fazla 2 Standart Süper Admin tanımlanabilir.';
+      IF v_std_count >= 3 THEN
+        RAISE EXCEPTION 'Kurucu ve Tam Yetkililer dışında en fazla 3 Standart Süper Admin tanımlanabilir.';
       END IF;
     END IF;
   END IF;
@@ -644,13 +665,15 @@ ALTER TABLE public.club_notes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.change_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.change_request_items ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.team_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.conversation_participants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.former_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.academic_terms ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.term_snapshots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_change_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_audit_logs ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.admin_direct_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.error_feedback_reports ENABLE ROW LEVEL SECURITY;
 
 -- 6.1 super_admins: Hiyerarşik RLS politikaları (v4)
 DROP POLICY IF EXISTS "super_admins_select" ON public.super_admins;
@@ -809,59 +832,21 @@ CREATE POLICY "change_request_items_admin_modify" ON public.change_request_items
   USING (public.is_super_admin())
   WITH CHECK (public.is_super_admin());
 
--- 6.8 member_private_info: Sadece Süper Admin (T.C. Kimlik No gizliliği)
+-- 6.8 member_private_info: Yalnızca Kurucu ve Tam Yetkili Süper Admin (T.C. Kimlik No gizliliği — v7)
 DROP POLICY IF EXISTS "member_private_info_admin_all" ON public.member_private_info;
-CREATE POLICY "member_private_info_admin_all" ON public.member_private_info
+DROP POLICY IF EXISTS "member_private_info_full_admin_all" ON public.member_private_info;
+CREATE POLICY "member_private_info_full_admin_all" ON public.member_private_info
   FOR ALL TO authenticated
-  USING (public.is_super_admin())
-  WITH CHECK (public.is_super_admin());
+  USING (public.is_full_super_admin())
+  WITH CHECK (public.is_full_super_admin());
 
--- 6.9 team_messages: Kişiye özel alıcı gizliliği dahil (v4)
-DROP POLICY IF EXISTS "team_messages_select" ON public.team_messages;
-CREATE POLICY "team_messages_select" ON public.team_messages
-  FOR SELECT TO authenticated
-  USING (
-    (
-      recipient_email IS NULL
-      AND (
-        public.is_super_admin()
-        OR public.is_captain_of_team(team_id)
-      )
-    )
-    OR (
-      recipient_email IS NOT NULL
-      AND (
-        lower(sender_email) = public.current_user_email()
-        OR lower(recipient_email) = public.current_user_email()
-        OR public.is_founder_admin()
-        OR (
-          sender_role = 'captain'
-          AND public.current_user_email() <> ''
-          AND EXISTS (
-            SELECT 1
-            FROM public.members m
-            WHERE m.team_id = team_messages.team_id
-              AND m.role = 'Takım Kaptanı'
-              AND (
-                (m.email IS NOT NULL AND lower(m.email) = public.current_user_email())
-                OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = public.current_user_email())
-              )
-              AND (
-                (m.email IS NOT NULL AND lower(m.email) = lower(team_messages.sender_email))
-                OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = lower(team_messages.sender_email))
-              )
-          )
-        )
-      )
-    )
-  );
-
--- 6.10 former_members: Sadece Süper Admin
+-- 6.10 former_members: Doğrudan tablo yalnızca Kurucu + Tam Yetkiliye açık (Standart Admin get_former_members_safe() RPC kullanır)
 DROP POLICY IF EXISTS "former_members_admin_all" ON public.former_members;
-CREATE POLICY "former_members_admin_all" ON public.former_members
+DROP POLICY IF EXISTS "former_members_full_admin_all" ON public.former_members;
+CREATE POLICY "former_members_full_admin_all" ON public.former_members
   FOR ALL TO authenticated
-  USING (public.is_super_admin())
-  WITH CHECK (public.is_super_admin());
+  USING (public.is_full_super_admin())
+  WITH CHECK (public.is_full_super_admin());
 
 -- 6.11 academic_terms: Okuma tüm Süper Adminlere, yazma YALNIZCA Kurucu + Tam Yetkiliye açık (v4)
 DROP POLICY IF EXISTS "academic_terms_admin_all" ON public.academic_terms;
@@ -877,12 +862,13 @@ CREATE POLICY "academic_terms_modify_full_admin" ON public.academic_terms
   USING (public.is_full_super_admin())
   WITH CHECK (public.is_full_super_admin());
 
--- 6.12 term_snapshots: Sadece Süper Admin
+-- 6.12 term_snapshots: Doğrudan tablo yalnızca Kurucu + Tam Yetkiliye açık (Standart Admin get_term_snapshots_safe() RPC kullanır)
 DROP POLICY IF EXISTS "term_snapshots_admin_all" ON public.term_snapshots;
-CREATE POLICY "term_snapshots_admin_all" ON public.term_snapshots
+DROP POLICY IF EXISTS "term_snapshots_full_admin_all" ON public.term_snapshots;
+CREATE POLICY "term_snapshots_full_admin_all" ON public.term_snapshots
   FOR ALL TO authenticated
-  USING (public.is_super_admin())
-  WITH CHECK (public.is_super_admin());
+  USING (public.is_full_super_admin())
+  WITH CHECK (public.is_full_super_admin());
 
 -- 6.13 admin_change_requests: Yalnızca yetkili onaycılar ve talebi oluşturan okuyabilir (v4)
 DROP POLICY IF EXISTS "admin_change_requests_select" ON public.admin_change_requests;
@@ -909,17 +895,8 @@ CREATE POLICY "admin_audit_logs_select" ON public.admin_audit_logs
   FOR SELECT TO authenticated
   USING (public.is_super_admin());
 
--- 6.15 admin_direct_messages: Yalnızca Kurucu Admin ve ilgili Tam Yetkili Süper Admin (v6)
-DROP POLICY IF EXISTS "admin_direct_messages_select" ON public.admin_direct_messages;
-CREATE POLICY "admin_direct_messages_select" ON public.admin_direct_messages
-  FOR SELECT TO authenticated
-  USING (
-    public.is_founder_admin()
-    OR (
-      public.is_full_super_admin()
-      AND lower(admin_email) = public.current_user_email()
-    )
-  );
+-- (Not: conversations, conversation_participants, messages ve error_feedback_reports
+--  RLS politikaları yardımcı fonksiyonlarla birlikte Bölüm 7.7'de tanımlanmıştır.)
 
 -- ============================================================================
 -- 7. RPC FONKSİYONLARI (VERİTABANI KATMANI GÜVENLİK & ATOMİK İŞLEMLER)
@@ -1243,144 +1220,94 @@ BEGIN
 END;
 $$;
 
--- 7.2.3 Mini Sohbet: Mesaj Gönderme ve Okundu İşaretleme (v4 alıcı gizliliği dahil)
-DROP FUNCTION IF EXISTS public.send_team_message(uuid, text);
-CREATE OR REPLACE FUNCTION public.send_team_message(
-  p_team_id uuid,
-  p_content text,
-  p_recipient_email text DEFAULT NULL
+-- 7.2.3 Güvenli Eski Üyeler ve Dönem Snapshot Okuma RPC'leri (Standart Süper Admin tc_no = NULL — v7)
+DROP FUNCTION IF EXISTS public.get_former_members_safe();
+CREATE OR REPLACE FUNCTION public.get_former_members_safe()
+RETURNS TABLE (
+  id uuid,
+  full_name text,
+  tc_no text,
+  role text,
+  phone text,
+  email text,
+  secondary_email text,
+  student_no text,
+  department text,
+  isg_status boolean,
+  isg_form_link text,
+  team_id uuid,
+  team_name text,
+  team_category text,
+  season_name text,
+  joined_at timestamptz,
+  left_at timestamptz,
+  removed_by_email text
 )
-RETURNS public.team_messages
 LANGUAGE plpgsql
+STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_email text;
-  v_content text;
-  v_recipient text;
-  v_sender_name text;
-  v_sender_role text;
-  v_read_admin boolean;
-  v_read_captain boolean;
-  v_msg public.team_messages;
+  v_can_see_tc boolean;
 BEGIN
-  v_email := public.current_user_email();
-  IF v_email = '' THEN
-    RAISE EXCEPTION 'Oturum doğrulanamadı.';
+  IF NOT public.is_super_admin() THEN
+    RETURN;
   END IF;
 
-  v_content := trim(coalesce(p_content, ''));
-  IF char_length(v_content) = 0 THEN
-    RAISE EXCEPTION 'Mesaj içeriği boş olamaz.';
-  END IF;
-  IF char_length(v_content) > 1000 THEN
-    RAISE EXCEPTION 'Mesaj en fazla 1000 karakter olabilir.';
-  END IF;
+  v_can_see_tc := public.is_full_super_admin();
 
-  IF NOT EXISTS (SELECT 1 FROM public.teams WHERE id = p_team_id) THEN
-    RAISE EXCEPTION 'Takım bulunamadı.';
-  END IF;
-
-  v_recipient := NULLIF(lower(trim(coalesce(p_recipient_email, ''))), '');
-  IF v_recipient IS NOT NULL THEN
-    IF NOT EXISTS (SELECT 1 FROM public.super_admins WHERE lower(email) = v_recipient) THEN
-      RAISE EXCEPTION 'Seçilen alıcı aktif bir Süper Admin değil.';
-    END IF;
-  END IF;
-
-  IF public.is_super_admin() THEN
-    v_sender_role := 'super_admin';
-    SELECT full_name INTO v_sender_name
-    FROM public.super_admins
-    WHERE lower(email) = v_email
-    LIMIT 1;
-    v_read_admin := CASE WHEN v_recipient IS NOT NULL AND v_recipient <> v_email THEN false ELSE true END;
-    v_read_captain := CASE WHEN v_recipient IS NOT NULL THEN true ELSE false END;
-  ELSIF public.is_captain_of_team(p_team_id) THEN
-    v_sender_role := 'captain';
-    SELECT m.full_name INTO v_sender_name
-    FROM public.members m
-    WHERE m.team_id = p_team_id
-      AND m.role = 'Takım Kaptanı'
-      AND (
-        (m.email IS NOT NULL AND lower(m.email) = v_email)
-        OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
-      )
-    LIMIT 1;
-    v_read_admin := false;
-    v_read_captain := true;
-  ELSE
-    RAISE EXCEPTION 'Bu takımın mesajlaşma kanalına erişim yetkiniz yok.';
-  END IF;
-
-  INSERT INTO public.team_messages (
-    team_id, sender_email, sender_name, sender_role, content,
-    read_by_admin, read_by_captain, recipient_email
-  ) VALUES (
-    p_team_id, v_email, coalesce(v_sender_name, v_email), v_sender_role, v_content,
-    v_read_admin, v_read_captain, v_recipient
-  )
-  RETURNING * INTO v_msg;
-
-  RETURN v_msg;
+  RETURN QUERY
+  SELECT
+    fm.id, fm.full_name,
+    CASE WHEN v_can_see_tc THEN fm.tc_no ELSE NULL END AS tc_no,
+    fm.role, fm.phone, fm.email, fm.secondary_email, fm.student_no, fm.department,
+    fm.isg_status, fm.isg_form_link, fm.team_id, fm.team_name, fm.team_category,
+    fm.season_name, fm.joined_at, fm.left_at, fm.removed_by_email
+  FROM public.former_members fm
+  ORDER BY fm.left_at DESC;
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.mark_team_messages_read(p_team_id uuid)
-RETURNS integer
+DROP FUNCTION IF EXISTS public.get_term_snapshots_safe();
+CREATE OR REPLACE FUNCTION public.get_term_snapshots_safe()
+RETURNS TABLE (
+  id uuid,
+  term_id uuid,
+  term_label text,
+  teams_snapshot jsonb,
+  former_members_snapshot jsonb,
+  created_at timestamptz,
+  created_by_email text
+)
 LANGUAGE plpgsql
+STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_email text;
-  v_updated integer := 0;
+  v_can_see_tc boolean;
 BEGIN
-  v_email := public.current_user_email();
-  IF public.is_super_admin() THEN
-    UPDATE public.team_messages
-    SET read_by_admin = true
-    WHERE team_id = p_team_id
-      AND read_by_admin = false
-      AND (
-        recipient_email IS NULL
-        OR lower(recipient_email) = v_email
-        OR lower(sender_email) = v_email
-        OR public.is_founder_admin()
-      );
-    GET DIAGNOSTICS v_updated = ROW_COUNT;
-    RETURN v_updated;
-  ELSIF public.is_captain_of_team(p_team_id) THEN
-    UPDATE public.team_messages
-    SET read_by_captain = true
-    WHERE team_id = p_team_id
-      AND read_by_captain = false
-      AND (
-        recipient_email IS NULL
-        OR lower(sender_email) = v_email
-        OR (
-          sender_role = 'captain'
-          AND EXISTS (
-            SELECT 1
-            FROM public.members m
-            WHERE m.team_id = p_team_id
-              AND m.role = 'Takım Kaptanı'
-              AND (
-                (m.email IS NOT NULL AND lower(m.email) = v_email)
-                OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
-              )
-              AND (
-                (m.email IS NOT NULL AND lower(m.email) = lower(team_messages.sender_email))
-                OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = lower(team_messages.sender_email))
-              )
-          )
-        )
-      );
-    GET DIAGNOSTICS v_updated = ROW_COUNT;
-    RETURN v_updated;
+  IF NOT public.is_super_admin() THEN
+    RETURN;
+  END IF;
+
+  v_can_see_tc := public.is_full_super_admin();
+
+  IF v_can_see_tc THEN
+    RETURN QUERY
+    SELECT ts.id, ts.term_id, ts.term_label, ts.teams_snapshot, ts.former_members_snapshot, ts.created_at, ts.created_by_email
+    FROM public.term_snapshots ts
+    ORDER BY ts.created_at DESC;
   ELSE
-    RAISE EXCEPTION 'Bu takımın mesajlarına erişim yetkiniz yok.';
+    RETURN QUERY
+    SELECT
+      ts.id, ts.term_id, ts.term_label,
+      coalesce((SELECT jsonb_agg(t_elem || jsonb_build_object('members', coalesce((SELECT jsonb_agg(m_elem - 'tc_no') FROM jsonb_array_elements(coalesce(t_elem -> 'members', '[]'::jsonb)) AS m_elem), '[]'::jsonb))) FROM jsonb_array_elements(coalesce(ts.teams_snapshot, '[]'::jsonb)) AS t_elem), '[]'::jsonb) AS teams_snapshot,
+      coalesce((SELECT jsonb_agg(fm_elem - 'tc_no') FROM jsonb_array_elements(coalesce(ts.former_members_snapshot, '[]'::jsonb)) AS fm_elem), '[]'::jsonb) AS former_members_snapshot,
+      ts.created_at, ts.created_by_email
+    FROM public.term_snapshots ts
+    ORDER BY ts.created_at DESC;
   END IF;
 END;
 $$;
@@ -2432,187 +2359,72 @@ BEGIN
 END;
 $$;
 
--- 7.7 Kurucu <-> Tam Yetkili Süper Admin Doğrudan Mesaj & Hata Bildirimi RPC'leri (v6)
-CREATE OR REPLACE FUNCTION public.send_admin_direct_message(
-  p_content text,
-  p_target_admin_email text DEFAULT NULL,
-  p_is_error_report boolean DEFAULT false
-)
-RETURNS public.admin_direct_messages
+-- 7.7 İzole & Gruplu Mesajlaşma + Global Hata/Geri Bildirim (v7)
+-- Detaylı fonksiyonlar, tetikleyiciler ve RLS kuralları için ayrıca supabase/migration_v7.sql dosyasına bakınız.
+
+CREATE OR REPLACE FUNCTION public.resolve_canonical_email(p_email text)
+RETURNS text
 LANGUAGE plpgsql
+STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_email text;
-  v_content text;
-  v_actor public.super_admins%ROWTYPE;
-  v_channel_admin_email text;
-  v_sender_role text;
-  v_read_founder boolean;
-  v_read_admin boolean;
-  v_msg public.admin_direct_messages;
+  v_clean text;
+  v_primary text;
 BEGIN
-  v_email := public.current_user_email();
-  IF v_email = '' THEN
-    RAISE EXCEPTION 'Oturum doğrulanamadı.';
-  END IF;
-
-  SELECT * INTO v_actor
-  FROM public.super_admins
-  WHERE lower(email) = v_email
+  v_clean := lower(trim(coalesce(p_email, '')));
+  IF v_clean = '' THEN RETURN ''; END IF;
+  IF EXISTS (SELECT 1 FROM public.super_admins WHERE lower(email) = v_clean) THEN RETURN v_clean; END IF;
+  SELECT lower(m.email) INTO v_primary
+  FROM public.members m
+  WHERE m.email IS NOT NULL AND (lower(m.email) = v_clean OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_clean))
+  ORDER BY CASE WHEN m.role = 'Takım Kaptanı' THEN 0 ELSE 1 END, m.created_at ASC
   LIMIT 1;
-
-  IF NOT FOUND OR NOT (v_actor.is_founder OR v_actor.can_manage_admins) THEN
-    RAISE EXCEPTION 'Bu kanal yalnızca Kurucu ve Tam Yetkili Süper Adminler tarafından kullanılabilir.';
-  END IF;
-
-  v_content := trim(coalesce(p_content, ''));
-  IF char_length(v_content) = 0 THEN
-    RAISE EXCEPTION 'Mesaj içeriği boş olamaz.';
-  END IF;
-  IF char_length(v_content) > 2000 THEN
-    RAISE EXCEPTION 'Mesaj en fazla 2000 karakter olabilir.';
-  END IF;
-
-  IF v_actor.is_founder THEN
-    v_channel_admin_email := lower(trim(coalesce(p_target_admin_email, '')));
-    IF v_channel_admin_email = '' THEN
-      RAISE EXCEPTION 'Hedef Tam Yetkili Süper Admin seçilmelidir.';
-    END IF;
-    IF NOT EXISTS (
-      SELECT 1
-      FROM public.super_admins
-      WHERE lower(email) = v_channel_admin_email
-        AND is_founder = false
-        AND can_manage_admins = true
-    ) THEN
-      RAISE EXCEPTION 'Seçilen kişi aktif bir Tam Yetkili Süper Admin değil.';
-    END IF;
-    v_sender_role := 'founder';
-    v_read_founder := true;
-    v_read_admin := false;
-  ELSE
-    v_channel_admin_email := v_email;
-    v_sender_role := 'full_admin';
-    v_read_founder := false;
-    v_read_admin := true;
-  END IF;
-
-  INSERT INTO public.admin_direct_messages (
-    admin_email,
-    sender_email,
-    sender_name,
-    sender_role,
-    content,
-    is_error_report,
-    read_by_founder,
-    read_by_admin
-  ) VALUES (
-    v_channel_admin_email,
-    v_email,
-    coalesce(v_actor.full_name, v_email),
-    v_sender_role,
-    v_content,
-    coalesce(p_is_error_report, false),
-    v_read_founder,
-    v_read_admin
-  )
-  RETURNING * INTO v_msg;
-
-  RETURN v_msg;
+  RETURN coalesce(v_primary, v_clean);
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.mark_admin_direct_messages_read(
-  p_admin_email text DEFAULT NULL
-)
-RETURNS integer
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-  v_email text;
-  v_target text;
-  v_updated integer := 0;
-BEGIN
-  v_email := public.current_user_email();
-  IF v_email = '' THEN
-    RETURN 0;
-  END IF;
+CREATE OR REPLACE FUNCTION public.current_user_canonical_email()
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT public.resolve_canonical_email(public.current_user_email());
+$$;
 
-  IF public.is_founder_admin() THEN
-    v_target := lower(trim(coalesce(p_admin_email, '')));
-    IF v_target = '' THEN
-      RETURN 0;
-    END IF;
-
-    UPDATE public.admin_direct_messages
-    SET read_by_founder = true
-    WHERE lower(admin_email) = v_target
-      AND read_by_founder = false;
-    GET DIAGNOSTICS v_updated = ROW_COUNT;
-    RETURN v_updated;
-  ELSIF public.is_full_super_admin() THEN
-    UPDATE public.admin_direct_messages
-    SET read_by_admin = true
-    WHERE lower(admin_email) = v_email
-      AND read_by_admin = false;
-    GET DIAGNOSTICS v_updated = ROW_COUNT;
-    RETURN v_updated;
-  ELSE
-    RAISE EXCEPTION 'Bu mesajlara erişim yetkiniz yok.';
-  END IF;
-END;
+CREATE OR REPLACE FUNCTION public.is_conversation_participant(p_conv_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.conversation_participants cp
+    WHERE cp.conversation_id = p_conv_id AND cp.user_email = public.current_user_canonical_email()
+      AND public.current_user_canonical_email() <> ''
+  );
 $$;
 
 -- ============================================================================
--- 8. REALTIME YAYINI (Süper Admin Anlık Bildirim Rozeti)
+-- 8. REALTIME YAYINI (Tek Kanal İçin Minimal Tablolar)
 -- ============================================================================
 
 DO $$
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'change_requests'
-  ) THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'change_requests') THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.change_requests;
   END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'change_request_items'
-  ) THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'change_request_items') THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.change_request_items;
   END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'team_messages'
-  ) THEN
-    ALTER PUBLICATION supabase_realtime ADD TABLE public.team_messages;
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'admin_change_requests'
-  ) THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'admin_change_requests') THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.admin_change_requests;
   END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'admin_audit_logs'
-  ) THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'admin_audit_logs') THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.admin_audit_logs;
   END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'admin_direct_messages'
-  ) THEN
-    ALTER PUBLICATION supabase_realtime ADD TABLE public.admin_direct_messages;
+  IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'messages') THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'conversations') THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.conversations;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'error_feedback_reports') THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.error_feedback_reports;
   END IF;
 END
 $$;

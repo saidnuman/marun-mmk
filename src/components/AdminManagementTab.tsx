@@ -206,17 +206,17 @@ export function AdminManagementTab({
         <div>
           <h2 className="text-base font-bold text-slate-900 dark:text-white">Admin Yönetimi</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Kurucu Süper Admin korumalıdır. Kurucu hariç en fazla 2 Tam Yetkili ve 2 Standart Süper Admin
+            Kurucu Süper Admin kota dışıdır ve korunur. Kurucu hariç en fazla 2 Tam Yetkili ve 3 Standart Süper Admin
             tanımlanabilir.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+            Standart Admin: {standardAdminCount}/3
+          </span>
           <span className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 font-semibold text-sky-800 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300">
             Tam Yetkili: {fullAdminCount}/2
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-            Standart: {standardAdminCount}/2
           </span>
         </div>
       </div>
@@ -318,7 +318,7 @@ export function AdminManagementTab({
       {/* Aktif Süper Adminler Listesi */}
       <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
         <div className="border-b border-slate-200 px-5 py-3 dark:border-slate-800 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
-          Aktif Süper Adminler ({admins.length}/5)
+          Aktif Süper Adminler ({admins.length}/6)
         </div>
         <ul className="divide-y divide-slate-200 dark:divide-slate-800">
           {admins.map((admin) => {

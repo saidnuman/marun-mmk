@@ -1,4 +1,4 @@
-# MMK Yönetim Paneli
+# MMK Yönetim Paneli - Kullanım Kılavuzu
 
 **MMK Yönetim Paneli**, Marmara Üniversitesi Mekatronik Kulübü (MMK) takımlarının, üyelerinin, İSG durumlarının, iletişim süreçlerinin ve dönem arşivlerinin tek bir merkezden güvenle yönetilmesi için geliştirilmiş web uygulamasıdır.
 

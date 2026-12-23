@@ -9,6 +9,7 @@ interface FormerMembersTabProps {
   formerMembers: FormerMember[];
   activeSeasonLabel?: string;
   canExport?: boolean;
+  canViewTcNo?: boolean;
 }
 
 function formatDate(iso: string | null | undefined): string {
@@ -24,6 +25,7 @@ export function FormerMembersTab({
   formerMembers,
   activeSeasonLabel,
   canExport = false,
+  canViewTcNo = false,
 }: FormerMembersTabProps) {
   const { showToast } = useToast();
   const [search, setSearch] = useState('');
@@ -47,7 +49,7 @@ export function FormerMembersTab({
         (fm.email ?? '').toLocaleLowerCase('tr').includes(q) ||
         (fm.secondary_email ?? '').toLocaleLowerCase('tr').includes(q) ||
         (fm.phone ?? '').toLocaleLowerCase('tr').includes(q) ||
-        (fm.tc_no ?? '').includes(q) ||
+        (canViewTcNo && (fm.tc_no ?? '').includes(q)) ||
         (fm.student_no ?? '').toLocaleLowerCase('tr').includes(q) ||
         (fm.department ?? '').toLocaleLowerCase('tr').includes(q) ||
         fm.team_name.toLocaleLowerCase('tr').includes(q) ||
@@ -99,7 +101,11 @@ export function FormerMembersTab({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Ad-Soyad, T.C., öğrenci no, bölüm, e-posta veya takım ara..."
+            placeholder={
+              canViewTcNo
+                ? 'Ad-Soyad, T.C., öğrenci no, bölüm, e-posta veya takım ara...'
+                : 'Ad-Soyad, öğrenci no, bölüm, e-posta veya takım ara...'
+            }
             className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
           />
         </div>
@@ -124,7 +130,7 @@ export function FormerMembersTab({
             <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
               <tr>
                 <th className="px-4 py-3">Ad-Soyad</th>
-                <th className="px-4 py-3">T.C. Kimlik No</th>
+                {canViewTcNo && <th className="px-4 py-3">T.C. Kimlik No</th>}
                 <th className="px-4 py-3">Takım / Görev</th>
                 <th className="px-4 py-3">İletişim</th>
                 <th className="px-4 py-3">Öğrenci No / Bölüm</th>
@@ -138,9 +144,11 @@ export function FormerMembersTab({
                   <td className="px-4 py-3 font-medium text-slate-900 dark:text-white whitespace-nowrap">
                     {fm.full_name}
                   </td>
-                  <td className="px-4 py-3 text-xs font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                    {fm.tc_no || '—'}
-                  </td>
+                  {canViewTcNo && (
+                    <td className="px-4 py-3 text-xs font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      {fm.tc_no || '—'}
+                    </td>
+                  )}
                   <td className="px-4 py-3 whitespace-nowrap">
                     <div className="font-medium text-xs text-slate-800 dark:text-slate-200 mb-1">
                       {fm.team_name}
@@ -175,7 +183,7 @@ export function FormerMembersTab({
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={canViewTcNo ? 7 : 6} className="px-4 py-10 text-center text-sm text-slate-500">
                     {formerMembers.length === 0
                       ? 'Henüz arşivlenmiş eski üye kaydı bulunmuyor.'
                       : 'Arama kriterlerine uygun eski üye bulunamadı.'}

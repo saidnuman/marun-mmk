@@ -1,12 +1,22 @@
 import { useEffect, useState } from 'react';
-import { Crown, Lock, Mail, ShieldCheck, Users, X } from 'lucide-react';
+import { Crown, Lock, Mail, MessageSquarePlus, ShieldCheck, Users, X } from 'lucide-react';
 import { fetchSuperAdminContacts } from '../lib/api';
+import { useAuth } from '../contexts/AuthContext';
 import type { SuperAdminContact } from '../types/database';
+import { ReportErrorToFounderModal } from './ReportErrorToFounderModal';
 
 export function AdminContactFooter() {
+  const { profile } = useAuth();
   const [contacts, setContacts] = useState<SuperAdminContact[]>([]);
   const [adminsOpen, setAdminsOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+
+  const canSendFeedback =
+    Boolean(profile) &&
+    profile?.role !== 'unauthorized' &&
+    !profile?.is_founder &&
+    (profile?.email ?? '').toLowerCase() !== 'saidnumancaliskan1@gmail.com';
 
   useEffect(() => {
     let active = true;
@@ -54,6 +64,18 @@ export function AdminContactFooter() {
                 <Users className="h-3 w-3 text-sky-600 dark:text-sky-400" />
                 <span>Tüm Adminler</span>
               </button>
+
+              {canSendFeedback && (
+                <button
+                  type="button"
+                  onClick={() => setFeedbackOpen(true)}
+                  title="Sorun veya geri bildiriminizi Kurucu Admine iletin"
+                  className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/50 cursor-pointer"
+                >
+                  <MessageSquarePlus className="h-3 w-3" />
+                  <span>Sorun / Geri Bildirim Bildir</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -224,6 +246,12 @@ export function AdminContactFooter() {
             </div>
           </div>
         </div>
+      )}
+      {feedbackOpen && (
+        <ReportErrorToFounderModal
+          mode="user_feedback"
+          onClose={() => setFeedbackOpen(false)}
+        />
       )}
     </>
   );

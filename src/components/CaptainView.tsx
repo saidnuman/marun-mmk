@@ -14,10 +14,10 @@ import {
 } from 'lucide-react';
 import {
   PREVIEW_SIMULATED_TOAST,
+  fetchMyConversations,
   fetchTeamMembersSafe,
   fetchTeamOpenRequest,
   fetchTeams,
-  fetchUnreadMessageCounts,
   submitTeamChangeRequest,
 } from '../lib/api';
 import { supabase } from '../lib/supabase';
@@ -68,7 +68,7 @@ export function CaptainView({
   teamRoleBadges,
   onRefreshTeams,
 }: CaptainViewProps = {}) {
-  const { profile, realProfile, isPreviewMode, previewData } = useAuth();
+  const { profile, realProfile, isPreviewMode, previewTarget, previewData } = useAuth();
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<CaptainTab>('team');
@@ -76,7 +76,8 @@ export function CaptainView({
   const [internalSelectedTeamId, setInternalSelectedTeamId] = useState<string>('');
   const [members, setMembers] = useState<Member[]>([]);
   const [openRequest, setOpenRequest] = useState<ChangeRequest | null>(null);
-  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+  const [totalUnreadMessages, setTotalUnreadMessages] = useState(0);
+  const [realtimeSignal, setRealtimeSignal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -126,31 +127,22 @@ export function CaptainView({
   const refreshUnreadCounts = useCallback(async () => {
     // Kurucu dışındaki Süper Adminler önizleme modunda mesaj kutusuna erişemez
     if (isPreviewMode && !realProfile?.is_founder) {
-      setUnreadCounts({});
+      setTotalUnreadMessages(0);
+      return;
+    }
+    const previewEmail = isPreviewMode && realProfile?.is_founder ? previewTarget?.email : null;
+    if (isPreviewMode && !previewEmail) {
+      setTotalUnreadMessages(0);
       return;
     }
     try {
-      const counts = await fetchUnreadMessageCounts('captain');
-      if (isPreviewMode) {
-        const filtered: Record<string, number> = {};
-        for (const [tid, count] of Object.entries(counts)) {
-          if (captainTeamIds.has(tid)) {
-            filtered[tid] = count;
-          }
-        }
-        setUnreadCounts(filtered);
-      } else {
-        setUnreadCounts(counts);
-      }
+      const convs = await fetchMyConversations(previewEmail);
+      const total = convs.reduce((sum, c) => sum + (c.unread_count || 0), 0);
+      setTotalUnreadMessages(total);
     } catch {
       // silent
     }
-  }, [isPreviewMode, realProfile?.is_founder, captainTeamIds]);
-
-  const totalUnreadMessages = useMemo(
-    () => Object.values(unreadCounts).reduce((sum, n) => sum + n, 0),
-    [unreadCounts],
-  );
+  }, [isPreviewMode, realProfile?.is_founder, previewTarget?.email]);
 
   const loadTeams = useCallback(async () => {
     if (isControlled) {
@@ -274,7 +266,7 @@ export function CaptainView({
     }
   }, [selectedTeamId, currentTeam, loadTeamData]);
 
-  // Realtime listener: change_requests + team_messages unread badge
+  // Tek hafif Realtime kanalı: change_requests + yeni mesajlaşma (messages/conversations)
   useEffect(() => {
     if (!selectedTeamId || isPreviewMode) return;
     const channel = supabase
@@ -294,12 +286,17 @@ export function CaptainView({
       )
       .on(
         'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'team_messages',
-        },
+        { event: '*', schema: 'public', table: 'messages' },
         () => {
+          setRealtimeSignal((n) => n + 1);
+          void refreshUnreadCounts();
+        },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'conversations' },
+        () => {
+          setRealtimeSignal((n) => n + 1);
           void refreshUnreadCounts();
         },
       )
@@ -308,7 +305,7 @@ export function CaptainView({
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [selectedTeamId, currentTeam, loadTeamData, loadTeams, refreshUnreadCounts]);
+  }, [selectedTeamId, currentTeam, loadTeamData, loadTeams, refreshUnreadCounts, isPreviewMode]);
 
   const isLocked = Boolean(openRequest);
 
@@ -585,11 +582,8 @@ export function CaptainView({
 
         {activeTab === 'messages' ? (
           <MessagesTab
-            teams={teams}
-            viewerRole="captain"
-            unreadCounts={unreadCounts}
+            realtimeSignal={realtimeSignal}
             onUnreadChange={refreshUnreadCounts}
-            initialTeamId={selectedTeamId}
           />
         ) : (
           <div className="space-y-6">

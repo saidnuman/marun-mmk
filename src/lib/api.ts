@@ -5,17 +5,20 @@ import type {
   AccessProfile,
   AdminAuditLog,
   AdminChangeRequest,
-  AdminDirectMessage,
   ChangeRequest,
+  ChatMessage,
   ClubNote,
+  ConversationSummary,
   DraftChangePayloadItem,
+  ErrorFeedbackReport,
+  ErrorFeedbackReportType,
   FormerMember,
   Member,
   MemberRole,
+  MessageableContact,
   SuperAdmin,
   SuperAdminContact,
   Team,
-  TeamMessage,
   TeamStatus,
   TermSnapshot,
 } from '../types/database';
@@ -25,6 +28,17 @@ export const PREVIEW_SIMULATED_TOAST =
 
 let previewModeActive = false;
 let cachedSuperAdminContacts: SuperAdminContact[] | null = null;
+
+const TEAM_COLS = 'id, name, category, status, contact_note, drive_file_id, drive_file_name, created_at, updated_at';
+const MEMBER_COLS = 'id, team_id, full_name, role, phone, email, secondary_email, student_no, department, isg_status, isg_form_link, created_at, updated_at';
+const SUPER_ADMIN_COLS = 'id, full_name, email, is_founder, can_manage_admins, created_at';
+const CLUB_NOTE_COLS = 'id, title, content, updated_at';
+const ADMIN_REQ_COLS = 'id, action_type, target_email, target_full_name, requested_by_email, requested_by_name, note, status, decided_by_email, decided_by_name, decided_at, created_at';
+const AUDIT_LOG_COLS = 'id, event_type, actor_email, actor_name, target_email, target_name, details, created_at';
+const CHANGE_REQ_ITEM_COLS = 'id, request_id, entity_type, action_type, target_id, before_data, after_data, item_status, resolved_at';
+const CHANGE_REQ_COLS = `id, team_id, submitted_by_email, submitted_by_name, submission_note, status, created_at, resolved_at, resolved_by_email`;
+const ACADEMIC_TERM_COLS = 'id, label, start_year, end_year, is_active, drive_folder_id, teams_drive_folder_id, master_excel_drive_file_id, master_excel_drive_file_name, former_members_excel_drive_file_id, former_members_excel_drive_file_name, created_at, closed_at';
+const ERROR_REPORT_COLS = 'id, report_type, reporter_email, reporter_name, reporter_role, context_page, error_details, user_note, is_read, is_resolved, created_at';
 
 export function setPreviewModeGuard(active: boolean): void {
   previewModeActive = active;
@@ -64,7 +78,7 @@ export async function fetchSuperAdminContacts(): Promise<SuperAdminContact[]> {
 export async function fetchTeams(): Promise<Team[]> {
   const { data, error } = await supabase
     .from('teams')
-    .select('*')
+    .select(TEAM_COLS)
     .order('name', { ascending: true });
   if (error) throw new Error(error.message);
   return (data ?? []) as Team[];
@@ -78,9 +92,20 @@ export async function fetchTeamMembersSafe(teamId: string): Promise<Member[]> {
   return (data ?? []) as Member[];
 }
 
-export async function fetchAllMembersAdmin(): Promise<Member[]> {
+export async function fetchAllMembersAdmin(includeTcNo = false): Promise<Member[]> {
+  const membersPromise = supabase
+    .from('members')
+    .select(MEMBER_COLS)
+    .order('full_name', { ascending: true });
+
+  if (!includeTcNo) {
+    const membersRes = await membersPromise;
+    if (membersRes.error) throw new Error(membersRes.error.message);
+    return (membersRes.data ?? []) as Member[];
+  }
+
   const [membersRes, privateRes] = await Promise.all([
-    supabase.from('members').select('*').order('full_name', { ascending: true }),
+    membersPromise,
     supabase.from('member_private_info').select('member_id, tc_no'),
   ]);
 
@@ -113,7 +138,7 @@ export async function createTeam(input: {
       status: input.status,
       contact_note: input.contact_note?.trim() || null,
     })
-    .select()
+    .select(TEAM_COLS)
     .single();
   if (error) throw new Error(error.message);
   return data as Team;
@@ -128,7 +153,7 @@ export async function updateTeam(
     .from('teams')
     .update(input)
     .eq('id', teamId)
-    .select()
+    .select(TEAM_COLS)
     .single();
   if (error) throw new Error(error.message);
   return data as Team;
@@ -169,21 +194,22 @@ export async function createMemberAdmin(input: {
       isg_status: Boolean(input.isg_status),
       isg_form_link: input.isg_form_link?.trim() || null,
     })
-    .select()
+    .select(MEMBER_COLS)
     .single();
   if (error) throw new Error(error.message);
 
   const member = data as Member;
-  const cleanTc = input.tc_no?.trim() || null;
-
-  if (cleanTc) {
-    const { error: tcErr } = await supabase
-      .from('member_private_info')
-      .upsert({ member_id: member.id, tc_no: cleanTc }, { onConflict: 'member_id' });
-    if (tcErr) throw new Error(tcErr.message);
-    member.tc_no = cleanTc;
-  } else {
-    member.tc_no = null;
+  if (input.tc_no !== undefined) {
+    const cleanTc = input.tc_no?.trim() || null;
+    if (cleanTc) {
+      const { error: tcErr } = await supabase
+        .from('member_private_info')
+        .upsert({ member_id: member.id, tc_no: cleanTc }, { onConflict: 'member_id' });
+      if (tcErr) throw new Error(tcErr.message);
+      member.tc_no = cleanTc;
+    } else {
+      member.tc_no = null;
+    }
   }
 
   return member;
@@ -213,17 +239,15 @@ export async function updateMemberAdmin(
       payload.email ?? null,
       payload.secondary_email ?? null,
     );
-    if (payload.email !== undefined || payload.secondary_email !== undefined) {
-      payload.email = normalizedEmails.email;
-      payload.secondary_email = normalizedEmails.secondary_email;
-    }
+    payload.email = normalizedEmails.email;
+    payload.secondary_email = normalizedEmails.secondary_email;
   }
 
   const { data, error } = await supabase
     .from('members')
     .update(payload)
     .eq('id', memberId)
-    .select()
+    .select(MEMBER_COLS)
     .single();
   if (error) throw new Error(error.message);
 
@@ -258,166 +282,170 @@ export async function deleteMemberAdmin(memberId: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
-// Former Members Archive (Super Admin only)
+// Former Members Archive (Safe RPC: tc_no is NULL for Standard Super Admin)
 export async function fetchFormerMembers(): Promise<FormerMember[]> {
-  const { data, error } = await supabase
-    .from('former_members')
-    .select('*')
-    .order('left_at', { ascending: false });
+  const { data, error } = await supabase.rpc('get_former_members_safe');
   if (error) throw new Error(error.message);
   return (data ?? []) as FormerMember[];
 }
 
-// Team Messages (Super Admin & Captains only)
-export async function fetchTeamMessages(
-  teamId: string,
-  limit = 50,
-  beforeCreatedAt?: string,
-): Promise<{ messages: TeamMessage[]; hasMore: boolean }> {
-  let query = supabase
-    .from('team_messages')
-    .select('*')
-    .eq('team_id', teamId)
-    .order('created_at', { ascending: false })
-    .limit(limit + 1);
+// ============================================================================
+// v7 İZOLE & GRUPLU MESAJLAŞMA API (Sıfır N+1, Keyset Pagination)
+// ============================================================================
 
-  if (beforeCreatedAt) {
-    query = query.lt('created_at', beforeCreatedAt);
-  }
+export async function fetchMyConversations(
+  previewEmail?: string | null,
+): Promise<ConversationSummary[]> {
+  const { data, error } = await supabase.rpc('get_my_conversations', {
+    p_preview_email: previewEmail?.trim().toLowerCase() || null,
+  });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ConversationSummary[];
+}
 
-  const { data, error } = await query;
+export async function fetchConversationMessages(
+  conversationId: string,
+  options?: { before?: string; limit?: number; previewEmail?: string | null },
+): Promise<{ messages: ChatMessage[]; hasMore: boolean }> {
+  const pageSize = options?.limit ?? 30;
+  const { data, error } = await supabase.rpc('get_conversation_messages', {
+    p_conversation_id: conversationId,
+    p_before: options?.before ?? null,
+    p_limit: pageSize + 1,
+    p_preview_email: options?.previewEmail?.trim().toLowerCase() || null,
+  });
   if (error) throw new Error(error.message);
 
-  const rows = (data ?? []) as TeamMessage[];
-  const hasMore = rows.length > limit;
-  const page = hasMore ? rows.slice(0, limit) : rows;
+  const rows = (data ?? []) as ChatMessage[];
+  const hasMore = rows.length > pageSize;
+  const page = hasMore ? rows.slice(0, pageSize) : rows;
   return {
     messages: page.reverse(),
     hasMore,
   };
 }
 
-export async function sendTeamMessage(
-  teamId: string,
+export async function fetchMessageableContacts(): Promise<MessageableContact[]> {
+  const { data, error } = await supabase.rpc('get_messageable_contacts');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as MessageableContact[];
+}
+
+export async function startOrGetDirectConversation(
+  targetEmail: string,
+  teamId?: string | null,
+): Promise<string> {
+  assertNotPreviewMode();
+  const { data, error } = await supabase.rpc('start_or_get_direct_conversation', {
+    p_target_email: targetEmail.trim().toLowerCase(),
+    p_team_id: teamId || null,
+  });
+  if (error) throw new Error(error.message);
+  return String(data);
+}
+
+export async function sendConversationMessage(
+  conversationId: string,
   content: string,
-  recipientEmail?: string | null,
-): Promise<TeamMessage> {
+): Promise<ChatMessage> {
   assertNotPreviewMode();
-  const { data, error } = await supabase.rpc('send_team_message', {
-    p_team_id: teamId,
+  const { data, error } = await supabase.rpc('send_conversation_message', {
+    p_conversation_id: conversationId,
     p_content: content,
-    p_recipient_email: recipientEmail?.trim().toLowerCase() || null,
   });
   if (error) throw new Error(error.message);
-  return data as TeamMessage;
+  return data as ChatMessage;
 }
 
-export async function markTeamMessagesRead(teamId: string): Promise<number> {
-  if (previewModeActive) return 0;
-  const { data, error } = await supabase.rpc('mark_team_messages_read', {
-    p_team_id: teamId,
+export async function markConversationRead(conversationId: string): Promise<void> {
+  if (previewModeActive) return;
+  const { error } = await supabase.rpc('mark_conversation_read', {
+    p_conversation_id: conversationId,
   });
   if (error) throw new Error(error.message);
-  return Number(data ?? 0);
 }
 
-export async function fetchUnreadMessageCounts(
-  viewerRole: 'super_admin' | 'captain',
-): Promise<Record<string, number>> {
-  const unreadCol = viewerRole === 'super_admin' ? 'read_by_admin' : 'read_by_captain';
-  const { data, error } = await supabase
-    .from('team_messages')
-    .select('team_id')
-    .eq(unreadCol, false);
-
-  if (error) throw new Error(error.message);
-
-  const counts: Record<string, number> = {};
-  for (const row of data ?? []) {
-    const tid = row.team_id as string;
-    counts[tid] = (counts[tid] ?? 0) + 1;
-  }
-  return counts;
-}
-
-// Founder <-> Full Super Admin Direct Messages (v6)
-export async function fetchAdminDirectMessages(
-  adminEmail: string,
-  limit = 60,
-  beforeCreatedAt?: string,
-): Promise<{ messages: AdminDirectMessage[]; hasMore: boolean }> {
-  let query = supabase
-    .from('admin_direct_messages')
-    .select('*')
-    .eq('admin_email', adminEmail.trim().toLowerCase())
-    .order('created_at', { ascending: false })
-    .limit(limit + 1);
-
-  if (beforeCreatedAt) {
-    query = query.lt('created_at', beforeCreatedAt);
-  }
-
-  const { data, error } = await query;
-  if (error) throw new Error(error.message);
-
-  const rows = (data ?? []) as AdminDirectMessage[];
-  const hasMore = rows.length > limit;
-  const page = hasMore ? rows.slice(0, limit) : rows;
-  return {
-    messages: page.reverse(),
-    hasMore,
-  };
-}
-
-export async function sendAdminDirectMessage(params: {
-  content: string;
-  targetAdminEmail?: string | null;
-  isErrorReport?: boolean;
-}): Promise<AdminDirectMessage> {
+export async function clearConversationForMe(conversationId: string): Promise<void> {
   assertNotPreviewMode();
-  const { data, error } = await supabase.rpc('send_admin_direct_message', {
-    p_content: params.content,
-    p_target_admin_email: params.targetAdminEmail?.trim().toLowerCase() || null,
-    p_is_error_report: Boolean(params.isErrorReport),
+  const { error } = await supabase.rpc('clear_conversation_for_me', {
+    p_conversation_id: conversationId,
   });
   if (error) throw new Error(error.message);
-  return data as AdminDirectMessage;
 }
 
-export async function markAdminDirectMessagesRead(adminEmail?: string | null): Promise<number> {
-  if (previewModeActive) return 0;
-  const { data, error } = await supabase.rpc('mark_admin_direct_messages_read', {
-    p_admin_email: adminEmail?.trim().toLowerCase() || null,
+export async function deleteOwnMessage(messageId: string): Promise<void> {
+  assertNotPreviewMode();
+  const { error } = await supabase.rpc('delete_own_message', {
+    p_message_id: messageId,
   });
   if (error) throw new Error(error.message);
-  return Number(data ?? 0);
 }
 
-export async function fetchUnreadAdminDirectMessageCounts(
-  isFounder: boolean,
-): Promise<Record<string, number>> {
-  const unreadCol = isFounder ? 'read_by_founder' : 'read_by_admin';
+export async function founderDeleteConversation(conversationId: string): Promise<void> {
+  assertNotPreviewMode();
+  const { error } = await supabase.rpc('founder_delete_conversation', {
+    p_conversation_id: conversationId,
+  });
+  if (error) throw new Error(error.message);
+}
+
+// ============================================================================
+// v7 GLOBAL HATA & GERİ BİLDİRİM API (error_feedback_reports)
+// ============================================================================
+
+export async function submitErrorFeedbackReport(params: {
+  reportType: ErrorFeedbackReportType;
+  contextPage: string;
+  errorDetails?: string | null;
+  userNote?: string | null;
+}): Promise<string> {
+  assertNotPreviewMode();
+  const { data, error } = await supabase.rpc('submit_error_feedback_report', {
+    p_report_type: params.reportType,
+    p_context_page: params.contextPage.trim() || 'Genel',
+    p_error_details: params.errorDetails?.trim().slice(0, 1500) || null,
+    p_user_note: params.userNote?.trim().slice(0, 1500) || null,
+  });
+  if (error) throw new Error(error.message);
+  return String(data);
+}
+
+export async function fetchErrorFeedbackReports(): Promise<ErrorFeedbackReport[]> {
   const { data, error } = await supabase
-    .from('admin_direct_messages')
-    .select('admin_email')
-    .eq(unreadCol, false);
+    .from('error_feedback_reports')
+    .select(ERROR_REPORT_COLS)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ErrorFeedbackReport[];
+}
 
-  if (error) return {};
+export async function updateErrorFeedbackReportStatus(
+  reportId: string,
+  patch: { is_read?: boolean; is_resolved?: boolean },
+): Promise<void> {
+  assertNotPreviewMode();
+  const { error } = await supabase
+    .from('error_feedback_reports')
+    .update(patch)
+    .eq('id', reportId);
+  if (error) throw new Error(error.message);
+}
 
-  const counts: Record<string, number> = {};
-  for (const row of data ?? []) {
-    const email = String(row.admin_email ?? '').toLowerCase();
-    if (!email) continue;
-    counts[email] = (counts[email] ?? 0) + 1;
-  }
-  return counts;
+export async function deleteErrorFeedbackReport(reportId: string): Promise<void> {
+  assertNotPreviewMode();
+  const { error } = await supabase
+    .from('error_feedback_reports')
+    .delete()
+    .eq('id', reportId);
+  if (error) throw new Error(error.message);
 }
 
 // Club Notes (Super Admin only)
 export async function fetchClubNotes(): Promise<ClubNote[]> {
   const { data, error } = await supabase
     .from('club_notes')
-    .select('*')
+    .select(CLUB_NOTE_COLS)
     .order('updated_at', { ascending: false });
   if (error) throw new Error(error.message);
   return (data ?? []) as ClubNote[];
@@ -428,7 +456,7 @@ export async function createClubNote(title: string, content: string): Promise<Cl
   const { data, error } = await supabase
     .from('club_notes')
     .insert({ title: title.trim(), content })
-    .select()
+    .select(CLUB_NOTE_COLS)
     .single();
   if (error) throw new Error(error.message);
   return data as ClubNote;
@@ -440,7 +468,7 @@ export async function updateClubNote(id: string, title: string, content: string)
     .from('club_notes')
     .update({ title: title.trim(), content })
     .eq('id', id)
-    .select()
+    .select(CLUB_NOTE_COLS)
     .single();
   if (error) throw new Error(error.message);
   return data as ClubNote;
@@ -452,11 +480,11 @@ export async function deleteClubNote(id: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
-// Super Admins Management (Super Admin only — v4 Hierarchy, Quotas, Approval Pool, Audit Log)
+// Super Admins Management (Super Admin only — v4/v7 Quotas, Approval Pool, Audit Log)
 export async function fetchSuperAdmins(): Promise<SuperAdmin[]> {
   const { data, error } = await supabase
     .from('super_admins')
-    .select('*')
+    .select(SUPER_ADMIN_COLS)
     .order('is_founder', { ascending: false })
     .order('can_manage_admins', { ascending: false })
     .order('created_at', { ascending: true });
@@ -515,7 +543,7 @@ export async function adminSetFullAdmin(
 export async function fetchAdminChangeRequests(): Promise<AdminChangeRequest[]> {
   const { data, error } = await supabase
     .from('admin_change_requests')
-    .select('*')
+    .select(ADMIN_REQ_COLS)
     .order('created_at', { ascending: false });
   if (error) throw new Error(error.message);
   return (data ?? []) as AdminChangeRequest[];
@@ -538,7 +566,7 @@ export async function resolveAdminChangeRequest(
 export async function fetchAdminAuditLogs(limit = 100): Promise<AdminAuditLog[]> {
   const { data, error } = await supabase
     .from('admin_audit_logs')
-    .select('*')
+    .select(AUDIT_LOG_COLS)
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) throw new Error(error.message);
@@ -568,21 +596,21 @@ export async function saveAppSetting(key: string, value: string): Promise<void> 
 export async function fetchChangeRequestsAdmin(): Promise<ChangeRequest[]> {
   const { data, error } = await supabase
     .from('change_requests')
-    .select('*, team:teams(name), items:change_request_items(*)')
+    .select(`${CHANGE_REQ_COLS}, team:teams(name), items:change_request_items(${CHANGE_REQ_ITEM_COLS})`)
     .order('created_at', { ascending: false });
   if (error) throw new Error(error.message);
-  return (data ?? []) as ChangeRequest[];
+  return (data ?? []) as unknown as ChangeRequest[];
 }
 
 export async function fetchTeamOpenRequest(teamId: string): Promise<ChangeRequest | null> {
   const { data, error } = await supabase
     .from('change_requests')
-    .select('*, items:change_request_items(*)')
+    .select(`${CHANGE_REQ_COLS}, items:change_request_items(${CHANGE_REQ_ITEM_COLS})`)
     .eq('team_id', teamId)
     .is('resolved_at', null)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  return (data as ChangeRequest | null) ?? null;
+  return (data as unknown as ChangeRequest | null) ?? null;
 }
 
 export async function submitTeamChangeRequest(
@@ -620,21 +648,18 @@ export async function approveChangeRequestItems(
   return data;
 }
 
-// Academic Terms & Term Snapshots (Super Admin only)
+// Academic Terms & Term Snapshots (Safe RPC for snapshots: tc_no stripped for Standard Admin)
 export async function fetchAcademicTerms(): Promise<AcademicTerm[]> {
   const { data, error } = await supabase
     .from('academic_terms')
-    .select('*')
+    .select(ACADEMIC_TERM_COLS)
     .order('start_year', { ascending: false });
   if (error) throw new Error(error.message);
   return (data ?? []) as AcademicTerm[];
 }
 
 export async function fetchTermSnapshots(): Promise<TermSnapshot[]> {
-  const { data, error } = await supabase
-    .from('term_snapshots')
-    .select('*')
-    .order('created_at', { ascending: false });
+  const { data, error } = await supabase.rpc('get_term_snapshots_safe');
   if (error) throw new Error(error.message);
   return (data ?? []) as TermSnapshot[];
 }
@@ -658,7 +683,7 @@ export async function updateAcademicTermDriveIds(
     .from('academic_terms')
     .update(patch)
     .eq('id', termId)
-    .select()
+    .select(ACADEMIC_TERM_COLS)
     .single();
   if (error) throw new Error(error.message);
   return data as AcademicTerm;

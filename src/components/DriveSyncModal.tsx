@@ -54,9 +54,8 @@ export function DriveSyncModal({
   const { profile } = useAuth();
   const { showToast } = useToast();
 
-  // Yalnızca Tam Yetkili Süper Admin (Kurucu hariç) "Hatayı Kurucu Admine İlet" butonunu görebilir
+  // Kurucu dışındaki herkes "Hatayı Kurucu Admine İlet" butonunu görebilir
   const canReportToFounder =
-    Boolean(profile?.can_manage_admins) &&
     !profile?.is_founder &&
     (profile?.email ?? '').toLowerCase() !== 'saidnumancaliskan1@gmail.com';
 
@@ -424,7 +423,7 @@ export function DriveSyncModal({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-60 disabled:cursor-default cursor-pointer"
               >
                 <Send className="h-3.5 w-3.5" />
-                {reportedToFounder ? 'Kurucu Admine İletildi' : 'Hatayı Kurucu Admine İlet'}
+                {reportedToFounder ? 'Kurucu Admine İletildi ✓' : 'Hatayı Kurucu Admine İlet'}
               </button>
             </div>
           )}

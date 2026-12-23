@@ -7,6 +7,7 @@ import { ConfigErrorScreen, LoginScreen, UnauthorizedScreen } from './components
 import { SuperAdminView } from './components/SuperAdminView';
 import { HybridUserView } from './components/HybridUserView';
 import { PreviewFloatingBadge } from './components/PreviewModeUI';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 function AppContent() {
   const { session, profile, previewTarget, loading } = useAuth();
@@ -53,18 +54,20 @@ function AppContent() {
 
 export function App() {
   return (
-    <ThemeProvider>
-      <ToastProvider>
+    <ErrorBoundary>
+      <ThemeProvider>
         <AuthProvider>
-          <HashRouter>
-            <Routes>
-              <Route path="/" element={<AppContent />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </HashRouter>
+          <ToastProvider>
+            <HashRouter>
+              <Routes>
+                <Route path="/" element={<AppContent />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </HashRouter>
+          </ToastProvider>
         </AuthProvider>
-      </ToastProvider>
-    </ThemeProvider>
+      </ThemeProvider>
+    </ErrorBoundary>
   );
 }
 

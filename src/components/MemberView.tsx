@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, Lock, Users } from 'lucide-react';
-import { fetchTeamMembersSafe, fetchTeams } from '../lib/api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ExternalLink, Lock, MessageSquare, Users } from 'lucide-react';
+import { fetchMyConversations, fetchTeamMembersSafe, fetchTeams } from '../lib/api';
+import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import type { Member, Team } from '../types/database';
 import { Navbar } from './Navbar';
 import { IsgBadge, MemberEmailCell, RoleBadge, TeamStatusBadge } from './StatusBadge';
 import { getMemberEmailList } from '../lib/emailUtils';
 import { AdminContactFooter } from './AdminContactFooter';
+import { MessagesTab } from './MessagesTab';
+
+type MemberTab = 'team' | 'messages';
 
 interface MemberViewProps {
   teamsOverride?: Team[];
@@ -21,12 +25,57 @@ export function MemberView({
   onSelectTeamOverride,
   teamRoleBadges,
 }: MemberViewProps = {}) {
-  const { profile, isPreviewMode, previewTarget, previewData } = useAuth();
+  const { profile, realProfile, isPreviewMode, previewTarget, previewData } = useAuth();
+  const [activeTab, setActiveTab] = useState<MemberTab>('team');
   const [internalTeams, setInternalTeams] = useState<Team[]>([]);
   const [internalSelectedTeamId, setInternalSelectedTeamId] = useState<string>('');
   const [members, setMembers] = useState<Member[]>([]);
+  const [totalUnreadMessages, setTotalUnreadMessages] = useState(0);
+  const [realtimeSignal, setRealtimeSignal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const refreshUnreadCount = useCallback(async () => {
+    if (isPreviewMode && !realProfile?.is_founder) {
+      setTotalUnreadMessages(0);
+      return;
+    }
+    const previewEmail = isPreviewMode && realProfile?.is_founder ? previewTarget?.email : null;
+    if (isPreviewMode && !previewEmail) {
+      setTotalUnreadMessages(0);
+      return;
+    }
+    try {
+      const convs = await fetchMyConversations(previewEmail);
+      setTotalUnreadMessages(convs.reduce((s, c) => s + (c.unread_count || 0), 0));
+    } catch {
+      // silent
+    }
+  }, [isPreviewMode, realProfile?.is_founder, previewTarget?.email]);
+
+  useEffect(() => {
+    void refreshUnreadCount();
+  }, [refreshUnreadCount]);
+
+  // Tek hafif Realtime kanalı (Üye oturumu için)
+  useEffect(() => {
+    if (isPreviewMode) return;
+    const channel = supabase
+      .channel('member-realtime-messages')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, () => {
+        setRealtimeSignal((n) => n + 1);
+        void refreshUnreadCount();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, () => {
+        setRealtimeSignal((n) => n + 1);
+        void refreshUnreadCount();
+      })
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [isPreviewMode, refreshUnreadCount]);
 
   const isControlled = Boolean(teamsOverride && onSelectTeamOverride);
   const teams = isControlled ? teamsOverride! : internalTeams;
@@ -154,7 +203,49 @@ export function MemberView({
         activeRoleOverride="member"
       />
 
-      <main className="flex-1 w-full mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
+      <main className="flex-1 w-full mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-5">
+        {/* Üye Sekme Çubuğu */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+          <nav className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('team')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'team'
+                  ? 'bg-slate-900 text-white dark:bg-sky-600'
+                  : 'text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Users className="h-4 w-4" />
+              Takım Bilgileri
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('messages')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'messages'
+                  ? 'bg-slate-900 text-white dark:bg-sky-600'
+                  : 'text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <MessageSquare className="h-4 w-4" />
+              Mesajlar
+              {totalUnreadMessages > 0 && (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white">
+                  {totalUnreadMessages}
+                </span>
+              )}
+            </button>
+          </nav>
+        </div>
+
+        {activeTab === 'messages' ? (
+          <MessagesTab
+            realtimeSignal={realtimeSignal}
+            onUnreadChange={refreshUnreadCount}
+          />
+        ) : (
+        <div className="space-y-6">
         {error && (
           <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
             {error}
@@ -277,6 +368,8 @@ export function MemberView({
             </div>
           )}
         </div>
+        </div>
+        )}
       </main>
 
       <AdminContactFooter />

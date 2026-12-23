@@ -185,14 +185,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (realProfile?.role !== 'super_admin') return;
       // Only Founder can preview another Super Admin
       if (target.effectiveRole === 'super_admin' && !realProfile.is_founder) return;
-      // Strip tc_no completely when previewing non-super-admin roles
-      const sanitizedMembers: Member[] =
-        target.effectiveRole === 'super_admin'
-          ? data.members
-          : data.members.map((m) => {
-              const { tc_no: _omitted, ...safe } = m;
-              return safe;
-            });
+      // Strip tc_no completely when previewing non-full-super-admin roles (including Standard Super Admin)
+      const targetCanSeeTc =
+        target.effectiveRole === 'super_admin' &&
+        (Boolean(target.isFounder) || Boolean(target.canManageAdmins));
+      const sanitizedMembers: Member[] = targetCanSeeTc
+        ? data.members
+        : data.members.map((m) => {
+            const { tc_no: _omitted, ...safe } = m;
+            return safe;
+          });
       setPreviewModeGuard(true);
       setPreviewTarget(target);
       setPreviewData({

@@ -34,12 +34,12 @@ import {
   fetchAppSettings,
   fetchChangeRequestsAdmin,
   fetchClubNotes,
+  fetchErrorFeedbackReports,
   fetchFormerMembers,
+  fetchMyConversations,
   fetchSuperAdmins,
   fetchTeams,
   fetchTermSnapshots,
-  fetchUnreadAdminDirectMessageCounts,
-  fetchUnreadMessageCounts,
   updateMemberAdmin,
   updateTeam,
 } from '../lib/api';
@@ -97,12 +97,13 @@ import {
 type AdminTab = 'overview' | 'teams' | 'former_members' | 'messages' | 'notes' | 'terms' | 'admins';
 
 export function SuperAdminView() {
-  const { profile, isPreviewMode } = useAuth();
+  const { profile, realProfile, isPreviewMode, previewTarget } = useAuth();
   const { showToast } = useToast();
 
   const canExportAndDrive = Boolean(profile?.is_founder || profile?.can_manage_admins);
+  const canViewTcNo = canExportAndDrive;
+  const isEffectiveFounder = Boolean(profile?.is_founder) && !isPreviewMode;
   const canReportErrorToFounder =
-    Boolean(profile?.can_manage_admins) &&
     !profile?.is_founder &&
     (profile?.email ?? '').toLowerCase() !== 'saidnumancaliskan1@gmail.com';
 
@@ -116,8 +117,8 @@ export function SuperAdminView() {
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [changeRequests, setChangeRequests] = useState<ChangeRequest[]>([]);
-  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
-  const [directUnreadCounts, setDirectUnreadCounts] = useState<Record<string, number>>({});
+  const [totalUnreadMessages, setTotalUnreadMessages] = useState(0);
+  const [realtimeSignal, setRealtimeSignal] = useState(0);
   const [exportErrorReport, setExportErrorReport] = useState<{
     payload: FounderErrorReportPayload;
     reported: boolean;
@@ -161,34 +162,28 @@ export function SuperAdminView() {
   const [inlineNameError, setInlineNameError] = useState<string | null>(null);
   const [savingInlineName, setSavingInlineName] = useState(false);
 
-  const refreshUnreadCounts = useCallback(async () => {
-    try {
-      const counts = await fetchUnreadMessageCounts('super_admin');
-      setUnreadCounts(counts);
-    } catch {
-      // silent
+  const refreshUnreadMessages = useCallback(async () => {
+    if (isPreviewMode && !realProfile?.is_founder) {
+      setTotalUnreadMessages(0);
+      return;
     }
-  }, []);
-
-  const refreshDirectUnreadCounts = useCallback(async () => {
-    if (!canExportAndDrive) {
-      setDirectUnreadCounts({});
+    const previewEmail = isPreviewMode && realProfile?.is_founder ? previewTarget?.email : null;
+    if (isPreviewMode && !previewEmail) {
+      setTotalUnreadMessages(0);
       return;
     }
     try {
-      const counts = await fetchUnreadAdminDirectMessageCounts(Boolean(profile?.is_founder));
-      setDirectUnreadCounts(counts);
+      const [convs, reports] = await Promise.all([
+        fetchMyConversations(previewEmail),
+        isEffectiveFounder ? fetchErrorFeedbackReports().catch(() => []) : Promise.resolve([]),
+      ]);
+      const convUnread = convs.reduce((sum, c) => sum + (c.unread_count || 0), 0);
+      const reportUnread = reports.filter((r) => !r.is_resolved).length;
+      setTotalUnreadMessages(convUnread + reportUnread);
     } catch {
       // silent
     }
-  }, [canExportAndDrive, profile?.is_founder]);
-
-  const totalUnreadMessages = useMemo(
-    () =>
-      Object.values(unreadCounts).reduce((sum, n) => sum + n, 0) +
-      Object.values(directUnreadCounts).reduce((sum, n) => sum + n, 0),
-    [unreadCounts, directUnreadCounts],
-  );
+  }, [isPreviewMode, realProfile?.is_founder, previewTarget?.email, isEffectiveFounder]);
 
   const loadAllData = useCallback(async () => {
     try {
@@ -202,13 +197,11 @@ export function SuperAdminView() {
         auditLogList,
         appSettings,
         reqList,
-        msgUnread,
-        directUnread,
         termList,
         snapshotList,
       ] = await Promise.all([
         fetchTeams(),
-        fetchAllMembersAdmin(),
+        fetchAllMembersAdmin(canViewTcNo),
         fetchFormerMembers(),
         fetchClubNotes(),
         fetchSuperAdmins(),
@@ -216,12 +209,6 @@ export function SuperAdminView() {
         fetchAdminAuditLogs().catch(() => [] as AdminAuditLog[]),
         fetchAppSettings(),
         fetchChangeRequestsAdmin(),
-        fetchUnreadMessageCounts('super_admin'),
-        canExportAndDrive
-          ? fetchUnreadAdminDirectMessageCounts(Boolean(profile?.is_founder)).catch(
-              () => ({}) as Record<string, number>,
-            )
-          : Promise.resolve({} as Record<string, number>),
         fetchAcademicTerms().catch(() => [] as AcademicTerm[]),
         fetchTermSnapshots().catch(() => [] as TermSnapshot[]),
       ]);
@@ -234,20 +221,19 @@ export function SuperAdminView() {
       setAuditLogs(auditLogList);
       setSettings(appSettings);
       setChangeRequests(reqList);
-      setUnreadCounts(msgUnread);
-      setDirectUnreadCounts(directUnread);
       setAcademicTerms(termList);
       setTermSnapshots(snapshotList);
       setSelectedTeamId((prev) => {
         if (prev && teamList.some((t) => t.id === prev)) return prev;
         return teamList[0]?.id ?? '';
       });
+      void refreshUnreadMessages();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Veriler yüklenemedi.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [showToast, canViewTcNo, refreshUnreadMessages]);
 
   const refreshRequestsOnly = useCallback(async () => {
     try {
@@ -270,8 +256,9 @@ export function SuperAdminView() {
     void loadAllData();
   }, [loadAllData]);
 
-  // Supabase Realtime subscription for instant notification & unread message badge updates
+  // Tek hafif Realtime kanalı: onay talepleri + yeni mesajlaşma + Kurucu hata/geri bildirimleri
   useEffect(() => {
+    if (isPreviewMode) return;
     const channel = supabase
       .channel('admin-realtime-updates')
       .on(
@@ -304,16 +291,28 @@ export function SuperAdminView() {
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'team_messages' },
+        { event: '*', schema: 'public', table: 'messages' },
         () => {
-          void refreshUnreadCounts();
+          setRealtimeSignal((n) => n + 1);
+          void refreshUnreadMessages();
         },
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'admin_direct_messages' },
+        { event: '*', schema: 'public', table: 'conversations' },
         () => {
-          void refreshDirectUnreadCounts();
+          setRealtimeSignal((n) => n + 1);
+          void refreshUnreadMessages();
+        },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'error_feedback_reports' },
+        () => {
+          if (isEffectiveFounder) {
+            setRealtimeSignal((n) => n + 1);
+            void refreshUnreadMessages();
+          }
         },
       )
       .subscribe();
@@ -321,7 +320,7 @@ export function SuperAdminView() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [refreshRequestsOnly, refreshUnreadCounts, refreshDirectUnreadCounts]);
+  }, [refreshRequestsOnly, refreshUnreadMessages, isPreviewMode, isEffectiveFounder]);
 
   // Viewport-aware Export dropdown positioning + outside click & Escape close
   const updateExportMenuPosition = useCallback(() => {
@@ -457,10 +456,10 @@ export function SuperAdminView() {
           m.full_name.toLocaleLowerCase('tr').includes(q) ||
           (m.email ?? '').toLocaleLowerCase('tr').includes(q) ||
           (m.secondary_email ?? '').toLocaleLowerCase('tr').includes(q) ||
-          (m.tc_no ?? '').includes(q),
+          (canViewTcNo && (m.tc_no ?? '').includes(q)),
       );
     });
-  }, [teams, allMembers, searchQuery, statusFilter, categoryFilter]);
+  }, [teams, allMembers, searchQuery, statusFilter, categoryFilter, canViewTcNo]);
 
   const selectedTeam = useMemo(
     () => teams.find((t) => t.id === selectedTeamId) ?? null,
@@ -647,7 +646,7 @@ export function SuperAdminView() {
                 onClick={() => setExportReportModalOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-60 cursor-pointer"
               >
-                {exportErrorReport.reported ? 'Kurucu Admine İletildi' : 'Hatayı Kurucu Admine İlet'}
+                {exportErrorReport.reported ? 'Kurucu Admine İletildi ✓' : 'Hatayı Kurucu Admine İlet'}
               </button>
               <button
                 type="button"
@@ -909,17 +908,12 @@ export function SuperAdminView() {
             formerMembers={formerMembers}
             activeSeasonLabel={activeTerm?.label}
             canExport={canExportAndDrive}
+            canViewTcNo={canViewTcNo}
           />
         ) : activeTab === 'messages' ? (
           <MessagesTab
-            teams={teams}
-            viewerRole="super_admin"
-            unreadCounts={unreadCounts}
-            onUnreadChange={refreshUnreadCounts}
-            initialTeamId={selectedTeamId}
-            superAdmins={superAdmins}
-            directUnreadCounts={directUnreadCounts}
-            onDirectUnreadChange={refreshDirectUnreadCounts}
+            realtimeSignal={realtimeSignal}
+            onUnreadChange={refreshUnreadMessages}
           />
         ) : activeTab === 'notes' ? (
           <ClubNotesTab notes={clubNotes} onRefresh={loadAllData} />
@@ -929,6 +923,7 @@ export function SuperAdminView() {
             snapshots={termSnapshots}
             activeTerm={activeTerm}
             canManageTerms={canExportAndDrive}
+            canViewTcNo={canViewTcNo}
             onOpenTransitionModal={() => setTermTransitionOpen(true)}
           />
         ) : activeTab === 'admins' ? (
@@ -948,7 +943,7 @@ export function SuperAdminView() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Takım, kategori, üye veya T.C. ara..."
+                  placeholder={canViewTcNo ? 'Takım, kategori, üye veya T.C. ara...' : 'Takım, kategori veya üye ara...'}
                   className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
               </div>
@@ -1183,7 +1178,7 @@ export function SuperAdminView() {
                                 <th className="px-4 py-3">Görev</th>
                                 <th className="px-4 py-3">İletişim</th>
                                 <th className="px-4 py-3">Öğrenci / Bölüm</th>
-                                <th className="px-4 py-3">T.C. Kimlik No</th>
+                                {canViewTcNo && <th className="px-4 py-3">T.C. Kimlik No</th>}
                                 <th className="px-4 py-3">İSG Durumu</th>
                                 <th className="px-4 py-3 text-right">İşlem</th>
                               </tr>
@@ -1211,9 +1206,11 @@ export function SuperAdminView() {
                                     <div>{m.student_no || '—'}</div>
                                     <div className="text-slate-400">{m.department || ''}</div>
                                   </td>
-                                  <td className="px-4 py-3 text-xs font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                                    {m.tc_no || '—'}
-                                  </td>
+                                  {canViewTcNo && (
+                                    <td className="px-4 py-3 text-xs font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                      {m.tc_no || '—'}
+                                    </td>
+                                  )}
                                   <td className="px-4 py-3 whitespace-nowrap">
                                     <div className="flex items-center gap-2">
                                       <button
@@ -1266,7 +1263,7 @@ export function SuperAdminView() {
                               ))}
                               {selectedTeamMembers.length === 0 && (
                                 <tr>
-                                  <td colSpan={7} className="px-4 py-8 text-center text-sm text-slate-500">
+                                  <td colSpan={canViewTcNo ? 7 : 6} className="px-4 py-8 text-center text-sm text-slate-500">
                                     Bu takımda henüz üye yok.
                                   </td>
                                 </tr>
@@ -1345,7 +1342,7 @@ export function SuperAdminView() {
         <MemberFormModal
           title="Yeni Üye Ekle"
           canEditIsg={true}
-          canEditTcNo={true}
+          canEditTcNo={canViewTcNo}
           existingCaptainCountExcludingSelf={selectedTeamCaptainCount}
           draftKey={`mmk_admin_member_create_${memberModal.teamId}`}
           onClose={() => setMemberModal(null)}
@@ -1369,7 +1366,7 @@ export function SuperAdminView() {
           title="Üye Bilgilerini Düzenle"
           initial={memberModal.member}
           canEditIsg={true}
-          canEditTcNo={true}
+          canEditTcNo={canViewTcNo}
           existingCaptainCountExcludingSelf={
             selectedTeamCaptainCount - (memberModal.member.role === 'Takım Kaptanı' ? 1 : 0)
           }

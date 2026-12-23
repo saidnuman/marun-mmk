@@ -354,7 +354,7 @@ export function MemberFormModal({
             {canEditTcNo && (
               <div className="sm:col-span-2 border-t border-slate-200 pt-3 dark:border-slate-800">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  T.C. Kimlik No (Opsiyonel — Yalnızca Süper Admin)
+                  T.C. Kimlik No (Opsiyonel — Yalnızca Kurucu &amp; Tam Yetkili)
                 </label>
                 <input
                   type="text"

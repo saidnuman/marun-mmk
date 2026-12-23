@@ -164,29 +164,58 @@ export interface FormerMember {
   removed_by_email: string;
 }
 
-export interface TeamMessage {
+export type ConversationType = 'direct' | 'team_group' | 'super_admin_group';
+
+export interface ConversationSummary {
   id: string;
-  team_id: string;
+  type: ConversationType;
+  team_id: string | null;
+  team_name: string | null;
+  is_archived: boolean;
+  archived_reason: string | null;
+  last_message_at: string;
+  last_message_preview: string;
+  last_read_at: string;
+  cleared_at: string | null;
+  unread_count: number;
+  other_email: string | null;
+  other_name: string | null;
+  other_role: string | null;
+  participant_count: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversation_id: string;
   sender_email: string;
   sender_name: string;
-  sender_role: 'super_admin' | 'captain';
-  recipient_email: string | null;
   content: string;
-  read_by_admin: boolean;
-  read_by_captain: boolean;
+  is_deleted: boolean;
   created_at: string;
 }
 
-export interface AdminDirectMessage {
+export interface MessageableContact {
+  email: string;
+  full_name: string;
+  role_group: 'admin' | 'captain' | 'member';
+  role_label: string;
+  team_id: string | null;
+  team_name: string | null;
+}
+
+export type ErrorFeedbackReportType = 'system_error' | 'user_feedback';
+
+export interface ErrorFeedbackReport {
   id: string;
-  admin_email: string;
-  sender_email: string;
-  sender_name: string;
-  sender_role: 'founder' | 'full_admin';
-  content: string;
-  is_error_report: boolean;
-  read_by_founder: boolean;
-  read_by_admin: boolean;
+  report_type: ErrorFeedbackReportType;
+  reporter_email: string;
+  reporter_name: string | null;
+  reporter_role: string | null;
+  context_page: string;
+  error_details: string | null;
+  user_note: string | null;
+  is_read: boolean;
+  is_resolved: boolean;
   created_at: string;
 }
 

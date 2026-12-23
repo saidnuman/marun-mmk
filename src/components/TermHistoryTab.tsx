@@ -17,6 +17,7 @@ interface TermHistoryTabProps {
   snapshots: TermSnapshot[];
   activeTerm: AcademicTerm | null;
   canManageTerms?: boolean;
+  canViewTcNo?: boolean;
   onOpenTransitionModal: () => void;
 }
 
@@ -25,6 +26,7 @@ export function TermHistoryTab({
   snapshots,
   activeTerm,
   canManageTerms = false,
+  canViewTcNo = false,
   onOpenTransitionModal,
 }: TermHistoryTabProps) {
   const [selectedSnapshotId, setSelectedSnapshotId] = useState<string>(snapshots[0]?.id ?? '');
@@ -290,7 +292,7 @@ export function TermHistoryTab({
                                             <th className="px-3 py-2">Görev</th>
                                             <th className="px-3 py-2">İletişim</th>
                                             <th className="px-3 py-2">Öğrenci / Bölüm</th>
-                                            <th className="px-3 py-2">T.C. Kimlik No</th>
+                                            {canViewTcNo && <th className="px-3 py-2">T.C. Kimlik No</th>}
                                             <th className="px-3 py-2">İSG</th>
                                           </tr>
                                         </thead>
@@ -317,9 +319,11 @@ export function TermHistoryTab({
                                                 <div>{m.student_no || '—'}</div>
                                                 <div className="text-slate-400">{m.department || ''}</div>
                                               </td>
-                                              <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                                                {m.tc_no || '—'}
-                                              </td>
+                                              {canViewTcNo && (
+                                                <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                                  {m.tc_no || '—'}
+                                                </td>
+                                              )}
                                               <td className="px-3 py-2 whitespace-nowrap">
                                                 <IsgBadge status={m.isg_status} />
                                               </td>
