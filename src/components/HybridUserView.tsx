@@ -1,29 +1,56 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { fetchTeams } from '../lib/api';
+import { fetchMyConversations, fetchTeams } from '../lib/api';
+import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import type { Team } from '../types/database';
 import { CaptainView } from './CaptainView';
 import { MemberView } from './MemberView';
 
 /**
- * Hibrit yetki kabuğu:
- * Giriş yapan (veya önizlenen) kullanıcı üye/kaptan olduğu TÜM takımları üstteki seçicide görür.
- * Kaptan olduğu takımı seçtiğinde Kaptan arayüzü (taslak düzenleme, onay talebi, sohbet),
- * Üye/Birim Başkanı olduğu takımı seçtiğinde ise Salt Okunur Üye ekranı açılır.
+ * Birleşik Yetki (Union) Takım Kabuğu (v8):
+ * Giriş yapan (veya önizlenen) kullanıcı üye/kaptan olduğu TÜM takımları üstteki seçicide
+ * takım bazlı rol rozetiyle ("Atabey • Takım Kaptanı", "Decaocto • Üye") görür.
+ * Oturum başına TEK hafif Supabase Realtime kanalını burada yönetir; takım değiştirirken
+ * kanal çoğalmaz veya düşmez.
  */
 export function HybridUserView() {
-  const { profile, isPreviewMode, previewData } = useAuth();
+  const { capabilities, realCapabilities, isPreviewMode, previewTarget, previewData } = useAuth();
   const [teams, setTeams] = useState<Team[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<string>('');
+  const [totalUnreadMessages, setTotalUnreadMessages] = useState(0);
+  const [realtimeSignal, setRealtimeSignal] = useState(0);
+  const [changeRequestSignal, setChangeRequestSignal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const captainTeamIds = useMemo(() => new Set(profile?.captain_team_ids ?? []), [profile]);
+  const captainTeamIds = useMemo(
+    () => new Set(capabilities?.captain_team_ids ?? []),
+    [capabilities],
+  );
   const allMyTeamIds = useMemo(() => {
-    const s = new Set<string>(profile?.member_team_ids ?? []);
-    for (const id of profile?.captain_team_ids ?? []) s.add(id);
+    const s = new Set<string>(capabilities?.all_affiliated_team_ids ?? []);
+    for (const id of capabilities?.captain_team_ids ?? []) s.add(id);
+    for (const id of capabilities?.member_team_ids ?? []) s.add(id);
     return s;
-  }, [profile]);
+  }, [capabilities]);
+
+  const refreshUnreadCount = useCallback(async () => {
+    if (isPreviewMode && !realCapabilities?.is_founder) {
+      setTotalUnreadMessages(0);
+      return;
+    }
+    const previewEmail = isPreviewMode && realCapabilities?.is_founder ? previewTarget?.email : null;
+    if (isPreviewMode && !previewEmail) {
+      setTotalUnreadMessages(0);
+      return;
+    }
+    try {
+      const convs = await fetchMyConversations(previewEmail);
+      setTotalUnreadMessages(convs.reduce((sum, c) => sum + (c.unread_count || 0), 0));
+    } catch {
+      // silent
+    }
+  }, [isPreviewMode, realCapabilities?.is_founder, previewTarget?.email]);
 
   const loadTeams = useCallback(async () => {
     try {
@@ -55,12 +82,37 @@ export function HybridUserView() {
 
   useEffect(() => {
     void loadTeams();
-  }, [loadTeams]);
+    void refreshUnreadCount();
+  }, [loadTeams, refreshUnreadCount]);
+
+  // Oturum başına TEK hafif Realtime kanalı (mesajlar + sohbetler + talep güncellemeleri)
+  useEffect(() => {
+    if (isPreviewMode) return;
+    const channel = supabase
+      .channel('hybrid-user-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, () => {
+        setRealtimeSignal((n) => n + 1);
+        void refreshUnreadCount();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, () => {
+        setRealtimeSignal((n) => n + 1);
+        void refreshUnreadCount();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'change_requests' }, () => {
+        setChangeRequestSignal((n) => n + 1);
+        void loadTeams();
+      })
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [isPreviewMode, refreshUnreadCount, loadTeams]);
 
   const teamRoleBadges = useMemo(() => {
     const map: Record<string, string> = {};
     for (const t of teams) {
-      map[t.id] = captainTeamIds.has(t.id) ? 'Kaptan' : 'Üye';
+      map[t.id] = captainTeamIds.has(t.id) ? 'Takım Kaptanı' : 'Üye';
     }
     return map;
   }, [teams, captainTeamIds]);
@@ -86,7 +138,9 @@ export function HybridUserView() {
     );
   }
 
-  const isCaptainForSelected = selectedTeamId ? captainTeamIds.has(selectedTeamId) : profile?.role === 'captain';
+  const isCaptainForSelected = selectedTeamId
+    ? captainTeamIds.has(selectedTeamId)
+    : (capabilities?.captain_team_ids.length ?? 0) > 0;
 
   if (isCaptainForSelected) {
     return (
@@ -96,6 +150,10 @@ export function HybridUserView() {
         onSelectTeamOverride={setSelectedTeamId}
         teamRoleBadges={teamRoleBadges}
         onRefreshTeams={loadTeams}
+        totalUnreadOverride={totalUnreadMessages}
+        realtimeSignalOverride={realtimeSignal}
+        changeRequestSignalOverride={changeRequestSignal}
+        onUnreadChangeOverride={refreshUnreadCount}
       />
     );
   }
@@ -106,6 +164,9 @@ export function HybridUserView() {
       selectedTeamIdOverride={selectedTeamId}
       onSelectTeamOverride={setSelectedTeamId}
       teamRoleBadges={teamRoleBadges}
+      totalUnreadOverride={totalUnreadMessages}
+      realtimeSignalOverride={realtimeSignal}
+      onUnreadChangeOverride={refreshUnreadCount}
     />
   );
 }

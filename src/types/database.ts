@@ -52,16 +52,23 @@ export type TeamStatus = (typeof TEAM_STATUSES)[number];
 
 export type AccessRole = 'super_admin' | 'captain' | 'member' | 'unauthorized';
 
-export interface AccessProfile {
-  role: AccessRole;
+export interface UserCapabilities {
   email: string;
   full_name: string;
-  is_founder?: boolean;
-  can_manage_admins?: boolean;
+  role: AccessRole;
+  is_authorized: boolean;
+  is_founder: boolean;
+  can_manage_admins: boolean;
+  is_full_super_admin: boolean;
+  is_standard_super_admin: boolean;
+  is_any_super_admin: boolean;
   captain_team_ids: string[];
   member_team_ids: string[];
+  all_affiliated_team_ids: string[];
   primary_super_admin_name: string;
 }
+
+export type AccessProfile = UserCapabilities;
 
 export interface SuperAdmin {
   id: string;

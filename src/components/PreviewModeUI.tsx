@@ -27,32 +27,13 @@ function buildPreviewTargets(
     teamMap.set(t.id, t);
   }
 
-  const targets: PreviewTarget[] = [];
-
-  if (includeSuperAdmins) {
-    for (const admin of superAdmins) {
-      const normEmail = admin.email.trim().toLowerCase();
-      if (normEmail === currentUserEmail.trim().toLowerCase()) continue;
-      if (admin.is_founder) continue;
-      const isFull = Boolean(admin.can_manage_admins);
-      targets.push({
-        key: `admin:${admin.id}`,
-        fullName: admin.full_name,
-        email: normEmail,
-        memberIds: [],
-        effectiveRole: 'super_admin',
-        isFounder: false,
-        canManageAdmins: isFull,
-        roleBadgeLabel: isFull ? 'Tam Yetkili Admin' : 'Standart Admin',
-        roleDetailLabel: isFull ? 'Tam Yetkili Süper Admin' : 'Standart Süper Admin',
-        teamNames: ['Tüm Takımlar (Yönetim Paneli)'],
-        captainTeamIds: [],
-        memberTeamIds: [],
-      });
-    }
+  const normalizedSelf = currentUserEmail.trim().toLowerCase();
+  const adminByEmail = new Map<string, SuperAdmin>();
+  for (const admin of superAdmins) {
+    adminByEmail.set(admin.email.trim().toLowerCase(), admin);
   }
 
-  // Group by any matching normalized email (primary OR secondary); otherwise by member.id
+  // Group all member rows by any matching normalized email (primary OR secondary); otherwise by member.id
   const groups = new Map<string, Member[]>();
   const emailToGroupKey = new Map<string, string>();
 
@@ -77,11 +58,11 @@ function buildPreviewTargets(
     groups.set(key, list);
   }
 
-  for (const [key, rows] of groups.entries()) {
-    const captainRows = rows.filter((r) => r.role === 'Takım Kaptanı');
-    const isCaptain = captainRows.length > 0;
+  const targets: PreviewTarget[] = [];
+  const consumedAdminEmails = new Set<string>();
 
-    const primaryRow = isCaptain ? captainRows[0] : rows[0];
+  // 1) Process all member groups (and merge SuperAdmin hat if present -> UNION)
+  for (const [key, rows] of groups.entries()) {
     const allEmailsSet = new Set<string>();
     for (const r of rows) {
       for (const em of getMemberEmailList(r.email, r.secondary_email)) {
@@ -89,26 +70,80 @@ function buildPreviewTargets(
       }
     }
     const allEmails = Array.from(allEmailsSet);
-    const normEmail = allEmails[0] ?? '';
-    const secondaryEmail = allEmails[1] ?? null;
+    if (allEmails.includes(normalizedSelf)) continue;
+
+    let matchedAdmin: SuperAdmin | undefined;
+    for (const em of allEmails) {
+      const found = adminByEmail.get(em);
+      if (found) {
+        matchedAdmin = found;
+        break;
+      }
+    }
+
+    if (matchedAdmin) {
+      consumedAdminEmails.add(matchedAdmin.email.trim().toLowerCase());
+      if (!includeSuperAdmins || matchedAdmin.is_founder) {
+        continue;
+      }
+    }
+
+    const captainRows = rows.filter((r) => r.role === 'Takım Kaptanı');
+    const isCaptain = captainRows.length > 0;
+    const primaryRow = isCaptain ? captainRows[0] : rows[0];
 
     const captainTeamIds = Array.from(new Set(captainRows.map((r) => r.team_id)));
-    const memberTeamIds = Array.from(new Set(rows.map((r) => r.team_id)));
-    const isHybrid = isCaptain && memberTeamIds.some((tid) => !captainTeamIds.includes(tid));
+    const capSet = new Set(captainTeamIds);
+    const allAffiliatedTeamIds = Array.from(new Set(rows.map((r) => r.team_id)));
+    const memberOnlyTeamIds = allAffiliatedTeamIds.filter((tid) => !capSet.has(tid));
+    const isHybridMember = isCaptain && memberOnlyTeamIds.length > 0;
 
-    const teamNames = memberTeamIds
+    const teamNames = allAffiliatedTeamIds
       .map((tid) => {
         const name = teamMap.get(tid)?.name;
         if (!name) return undefined;
-        if (isHybrid) {
-          return `${name} (${captainTeamIds.includes(tid) ? 'Kaptan' : 'Üye'})`;
+        if (isHybridMember || matchedAdmin) {
+          return `${name} (${capSet.has(tid) ? 'Takım Kaptanı' : 'Üye'})`;
         }
         return name;
       })
       .filter((name): name is string => Boolean(name));
 
-    let roleDetailLabel = isHybrid ? 'Hibrit (Kaptan + Üye)' : 'Takım Kaptanı';
-    let roleBadgeLabel = isHybrid ? 'Hibrit' : 'Takım Kaptanı';
+    const normEmail = matchedAdmin
+      ? matchedAdmin.email.trim().toLowerCase()
+      : (allEmails[0] ?? '');
+    const secondaryEmail =
+      allEmails.find((em) => em !== normEmail) ?? null;
+
+    if (matchedAdmin) {
+      const isFull = Boolean(matchedAdmin.can_manage_admins);
+      const baseAdminLabel = isFull ? 'Tam Yetkili Süper Admin' : 'Standart Süper Admin';
+      const extraHat = isCaptain ? ' + Takım Kaptanı' : ' + Üye';
+      targets.push({
+        key: `admin:${matchedAdmin.id}`,
+        fullName: matchedAdmin.full_name,
+        email: normEmail,
+        secondaryEmail,
+        allEmails,
+        memberIds: rows.map((r) => r.id),
+        effectiveRole: 'super_admin',
+        isFounder: false,
+        canManageAdmins: isFull,
+        isFullSuperAdmin: isFull,
+        isStandardSuperAdmin: !isFull,
+        isAnySuperAdmin: true,
+        roleBadgeLabel: `${isFull ? 'Tam Yetkili' : 'Standart Admin'}${extraHat}`,
+        roleDetailLabel: `${baseAdminLabel}${extraHat}`,
+        teamNames: ['Yönetim Paneli', ...teamNames],
+        captainTeamIds,
+        memberTeamIds: memberOnlyTeamIds,
+        allAffiliatedTeamIds,
+      });
+      continue;
+    }
+
+    let roleDetailLabel = isHybridMember ? 'Hibrit (Takım Kaptanı + Üye)' : 'Takım Kaptanı';
+    let roleBadgeLabel = isHybridMember ? 'Hibrit' : 'Takım Kaptanı';
 
     if (!isCaptain) {
       const uniqueRoles = Array.from(new Set(rows.map((r) => r.role)));
@@ -130,12 +165,48 @@ function buildPreviewTargets(
       allEmails,
       memberIds: rows.map((r) => r.id),
       effectiveRole: isCaptain ? 'captain' : 'member',
+      isFounder: false,
+      canManageAdmins: false,
+      isFullSuperAdmin: false,
+      isStandardSuperAdmin: false,
+      isAnySuperAdmin: false,
       roleBadgeLabel,
       roleDetailLabel,
       teamNames,
       captainTeamIds,
-      memberTeamIds,
+      memberTeamIds: memberOnlyTeamIds,
+      allAffiliatedTeamIds,
     });
+  }
+
+  // 2) Add remaining SuperAdmins who are not in any team
+  if (includeSuperAdmins) {
+    for (const admin of superAdmins) {
+      const normEmail = admin.email.trim().toLowerCase();
+      if (normEmail === normalizedSelf || admin.is_founder || consumedAdminEmails.has(normEmail)) {
+        continue;
+      }
+      const isFull = Boolean(admin.can_manage_admins);
+      targets.push({
+        key: `admin:${admin.id}`,
+        fullName: admin.full_name,
+        email: normEmail,
+        allEmails: [normEmail],
+        memberIds: [],
+        effectiveRole: 'super_admin',
+        isFounder: false,
+        canManageAdmins: isFull,
+        isFullSuperAdmin: isFull,
+        isStandardSuperAdmin: !isFull,
+        isAnySuperAdmin: true,
+        roleBadgeLabel: isFull ? 'Tam Yetkili Admin' : 'Standart Admin',
+        roleDetailLabel: isFull ? 'Tam Yetkili Süper Admin' : 'Standart Süper Admin',
+        teamNames: ['Tüm Takımlar (Yönetim Paneli)'],
+        captainTeamIds: [],
+        memberTeamIds: [],
+        allAffiliatedTeamIds: [],
+      });
+    }
   }
 
   const roleOrder: Record<PreviewTarget['effectiveRole'], number> = {

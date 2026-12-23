@@ -902,132 +902,25 @@ CREATE POLICY "admin_audit_logs_select" ON public.admin_audit_logs
 -- 7. RPC FONKSİYONLARI (VERİTABANI KATMANI GÜVENLİK & ATOMİK İŞLEMLER)
 -- ============================================================================
 
--- 7.1 Giriş yapan kullanıcının rolünü ve kapsamını çözümler
-CREATE OR REPLACE FUNCTION public.get_my_access_profile()
+-- 7.1 Giriş yapan kullanıcının Birleşik Yetki (Union) profilini çözümler (v8)
+CREATE OR REPLACE FUNCTION public.get_my_capabilities()
 RETURNS jsonb
-LANGUAGE plpgsql
+LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
-DECLARE
-  v_email text;
-  v_super_admin record;
-  v_captain_teams uuid[];
-  v_member_teams uuid[];
-  v_full_name text;
-  v_primary_admin_name text;
-BEGIN
-  v_email := public.current_user_email();
+  SELECT public.get_user_capabilities_for_email(public.current_user_email());
+$$;
 
-  IF v_email = '' THEN
-    RETURN jsonb_build_object(
-      'role', 'unauthorized',
-      'email', '',
-      'full_name', '',
-      'is_founder', false,
-      'can_manage_admins', false,
-      'captain_team_ids', '[]'::jsonb,
-      'member_team_ids', '[]'::jsonb,
-      'primary_super_admin_name', 'Süper Admin'
-    );
-  END IF;
-
-  SELECT full_name INTO v_primary_admin_name
-  FROM public.super_admins
-  ORDER BY is_founder DESC, created_at ASC
-  LIMIT 1;
-
-  -- 1) Süper Admin kontrolü
-  SELECT id, full_name, email, is_founder, can_manage_admins INTO v_super_admin
-  FROM public.super_admins
-  WHERE lower(email) = v_email
-  LIMIT 1;
-
-  IF FOUND THEN
-    RETURN jsonb_build_object(
-      'role', 'super_admin',
-      'email', v_email,
-      'full_name', v_super_admin.full_name,
-      'is_founder', coalesce(v_super_admin.is_founder, false),
-      'can_manage_admins', coalesce(v_super_admin.is_founder, false) OR coalesce(v_super_admin.can_manage_admins, false),
-      'captain_team_ids', '[]'::jsonb,
-      'member_team_ids', '[]'::jsonb,
-      'primary_super_admin_name', coalesce(v_primary_admin_name, 'Süper Admin')
-    );
-  END IF;
-
-  -- Tüm üye/kaptan olunan takımlar (Ana veya Ek E-posta ile)
-  SELECT array_agg(DISTINCT m.team_id) INTO v_member_teams
-  FROM public.members m
-  WHERE (m.email IS NOT NULL AND lower(m.email) = v_email)
-     OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email);
-
-  -- 2) Takım Kaptanı kontrolü (hibrit yetki dahil: üye olduğu tüm takımlar member_team_ids içinde döner)
-  SELECT array_agg(DISTINCT m.team_id) INTO v_captain_teams
-  FROM public.members m
-  WHERE m.role = 'Takım Kaptanı'
-    AND (
-      (m.email IS NOT NULL AND lower(m.email) = v_email)
-      OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
-    );
-
-  IF v_captain_teams IS NOT NULL AND array_length(v_captain_teams, 1) > 0 THEN
-    SELECT m.full_name INTO v_full_name
-    FROM public.members m
-    WHERE m.role = 'Takım Kaptanı'
-      AND (
-        (m.email IS NOT NULL AND lower(m.email) = v_email)
-        OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
-      )
-    ORDER BY m.created_at ASC
-    LIMIT 1;
-
-    RETURN jsonb_build_object(
-      'role', 'captain',
-      'email', v_email,
-      'full_name', coalesce(v_full_name, v_email),
-      'is_founder', false,
-      'can_manage_admins', false,
-      'captain_team_ids', to_jsonb(v_captain_teams),
-      'member_team_ids', to_jsonb(coalesce(v_member_teams, v_captain_teams)),
-      'primary_super_admin_name', coalesce(v_primary_admin_name, 'Süper Admin')
-    );
-  END IF;
-
-  -- 3) Normal Üye / Birim Başkanı kontrolü (Salt Okunur)
-  IF v_member_teams IS NOT NULL AND array_length(v_member_teams, 1) > 0 THEN
-    SELECT m.full_name INTO v_full_name
-    FROM public.members m
-    WHERE (m.email IS NOT NULL AND lower(m.email) = v_email)
-       OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
-    ORDER BY m.created_at ASC
-    LIMIT 1;
-
-    RETURN jsonb_build_object(
-      'role', 'member',
-      'email', v_email,
-      'full_name', coalesce(v_full_name, v_email),
-      'is_founder', false,
-      'can_manage_admins', false,
-      'captain_team_ids', '[]'::jsonb,
-      'member_team_ids', to_jsonb(v_member_teams),
-      'primary_super_admin_name', coalesce(v_primary_admin_name, 'Süper Admin')
-    );
-  END IF;
-
-  -- 4) Hiçbir tabloda eşleşmiyorsa Yetkisiz Erişim
-  RETURN jsonb_build_object(
-    'role', 'unauthorized',
-    'email', v_email,
-    'full_name', '',
-    'is_founder', false,
-    'can_manage_admins', false,
-    'captain_team_ids', '[]'::jsonb,
-    'member_team_ids', '[]'::jsonb,
-    'primary_super_admin_name', ''
-  );
-END;
+CREATE OR REPLACE FUNCTION public.get_my_access_profile()
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT public.get_my_capabilities();
 $$;
 
 -- 7.2 Sütun Bazlı Gizlilik Sağlayan Üye Listeleme RPC'si
@@ -1084,8 +977,20 @@ BEGIN
       THEN m.phone
       ELSE NULL
     END AS phone,
-    m.email,
-    m.secondary_email,
+    CASE
+      WHEN v_full_access
+        OR (m.email IS NOT NULL AND lower(m.email) = v_email)
+        OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+      THEN m.email
+      ELSE NULL
+    END AS email,
+    CASE
+      WHEN v_full_access
+        OR (m.email IS NOT NULL AND lower(m.email) = v_email)
+        OR (m.secondary_email IS NOT NULL AND lower(m.secondary_email) = v_email)
+      THEN m.secondary_email
+      ELSE NULL
+    END AS secondary_email,
     CASE
       WHEN v_full_access
         OR (m.email IS NOT NULL AND lower(m.email) = v_email)

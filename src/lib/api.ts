@@ -21,6 +21,7 @@ import type {
   Team,
   TeamStatus,
   TermSnapshot,
+  UserCapabilities,
 } from '../types/database';
 
 export const PREVIEW_SIMULATED_TOAST =
@@ -54,10 +55,70 @@ function assertNotPreviewMode(): void {
   }
 }
 
+function normalizeCapabilities(raw: Record<string, unknown>): UserCapabilities {
+  const email = String(raw.email ?? '').trim().toLowerCase();
+  const isFounder = Boolean(raw.is_founder) || email === 'saidnumancaliskan1@gmail.com';
+  const isFullAdmin =
+    Boolean(raw.is_full_super_admin) || isFounder || Boolean(raw.can_manage_admins);
+  const roleStr = String(raw.role ?? 'unauthorized') as UserCapabilities['role'];
+  const isAnyAdmin =
+    Boolean(raw.is_any_super_admin) || isFullAdmin || roleStr === 'super_admin';
+  const isStdAdmin =
+    Boolean(raw.is_standard_super_admin) || (isAnyAdmin && !isFullAdmin);
+
+  const captainTeamIds = Array.isArray(raw.captain_team_ids)
+    ? (raw.captain_team_ids as string[])
+    : [];
+  const rawMemberTeamIds = Array.isArray(raw.member_team_ids)
+    ? (raw.member_team_ids as string[])
+    : [];
+  const capSet = new Set(captainTeamIds);
+  const memberOnlyTeamIds = rawMemberTeamIds.filter((id) => !capSet.has(id));
+  const allAffiliated = Array.isArray(raw.all_affiliated_team_ids)
+    ? (raw.all_affiliated_team_ids as string[])
+    : Array.from(new Set([...captainTeamIds, ...rawMemberTeamIds]));
+
+  const isAuthorized =
+    raw.is_authorized !== undefined
+      ? Boolean(raw.is_authorized)
+      : isAnyAdmin || allAffiliated.length > 0;
+
+  return {
+    email,
+    full_name: String(raw.full_name ?? ''),
+    role: isAnyAdmin
+      ? 'super_admin'
+      : captainTeamIds.length > 0
+        ? 'captain'
+        : allAffiliated.length > 0
+          ? 'member'
+          : 'unauthorized',
+    is_authorized: isAuthorized,
+    is_founder: isFounder,
+    can_manage_admins: isFullAdmin,
+    is_full_super_admin: isFullAdmin,
+    is_standard_super_admin: isStdAdmin,
+    is_any_super_admin: isAnyAdmin,
+    captain_team_ids: captainTeamIds,
+    member_team_ids: memberOnlyTeamIds,
+    all_affiliated_team_ids: allAffiliated,
+    primary_super_admin_name: String(raw.primary_super_admin_name ?? ''),
+  };
+}
+
+export async function getMyCapabilities(): Promise<UserCapabilities> {
+  const { data, error } = await supabase.rpc('get_my_capabilities');
+  if (error) {
+    // v7/v6 veritabanlarında güvenli geri dönüş
+    const fallback = await supabase.rpc('get_my_access_profile');
+    if (fallback.error) throw new Error(fallback.error.message);
+    return normalizeCapabilities((fallback.data ?? {}) as Record<string, unknown>);
+  }
+  return normalizeCapabilities((data ?? {}) as Record<string, unknown>);
+}
+
 export async function getMyAccessProfile(): Promise<AccessProfile> {
-  const { data, error } = await supabase.rpc('get_my_access_profile');
-  if (error) throw new Error(error.message);
-  return data as AccessProfile;
+  return getMyCapabilities();
 }
 
 export function invalidateSuperAdminContactsCache(): void {

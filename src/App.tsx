@@ -10,7 +10,7 @@ import { PreviewFloatingBadge } from './components/PreviewModeUI';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 function AppContent() {
-  const { session, profile, previewTarget, loading } = useAuth();
+  const { session, capabilities, previewTarget, loading } = useAuth();
 
   if (!isSupabaseConfigured) {
     return <ConfigErrorScreen />;
@@ -31,11 +31,11 @@ function AppContent() {
     return <LoginScreen />;
   }
 
-  if (!profile || profile.role === 'unauthorized') {
+  if (!capabilities || !capabilities.is_authorized) {
     return <UnauthorizedScreen />;
   }
 
-  if (profile.role === 'super_admin') {
+  if (capabilities.is_any_super_admin) {
     return (
       <>
         <SuperAdminView key={previewTarget?.key ?? 'real-admin'} />

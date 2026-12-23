@@ -59,6 +59,10 @@ interface CaptainViewProps {
   onSelectTeamOverride?: (teamId: string) => void;
   teamRoleBadges?: Record<string, string>;
   onRefreshTeams?: () => Promise<void>;
+  totalUnreadOverride?: number;
+  realtimeSignalOverride?: number;
+  changeRequestSignalOverride?: number;
+  onUnreadChangeOverride?: () => void;
 }
 
 export function CaptainView({
@@ -67,6 +71,10 @@ export function CaptainView({
   onSelectTeamOverride,
   teamRoleBadges,
   onRefreshTeams,
+  totalUnreadOverride,
+  realtimeSignalOverride,
+  changeRequestSignalOverride,
+  onUnreadChangeOverride,
 }: CaptainViewProps = {}) {
   const { profile, realProfile, isPreviewMode, previewTarget, previewData } = useAuth();
   const { showToast } = useToast();
@@ -266,9 +274,20 @@ export function CaptainView({
     }
   }, [selectedTeamId, currentTeam, loadTeamData]);
 
-  // Tek hafif Realtime kanalı: change_requests + yeni mesajlaşma (messages/conversations)
+  const hasParentRealtime = onUnreadChangeOverride !== undefined;
+  const effectiveUnreadMessages = hasParentRealtime ? (totalUnreadOverride ?? 0) : totalUnreadMessages;
+  const effectiveRealtimeSignal = hasParentRealtime ? (realtimeSignalOverride ?? 0) : realtimeSignal;
+  const effectiveOnUnreadChange = hasParentRealtime ? onUnreadChangeOverride! : refreshUnreadCounts;
+
   useEffect(() => {
-    if (!selectedTeamId || isPreviewMode) return;
+    if (hasParentRealtime && changeRequestSignalOverride && selectedTeamId && currentTeam) {
+      void loadTeamData(selectedTeamId, currentTeam);
+    }
+  }, [hasParentRealtime, changeRequestSignalOverride, selectedTeamId, currentTeam, loadTeamData]);
+
+  // Tek hafif Realtime kanalı: yalnızca üst bileşenden (HybridUserView) sağlanmadıysa açılır
+  useEffect(() => {
+    if (hasParentRealtime || !selectedTeamId || isPreviewMode) return;
     const channel = supabase
       .channel(`captain-realtime-${selectedTeamId}`)
       .on(
@@ -305,7 +324,7 @@ export function CaptainView({
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [selectedTeamId, currentTeam, loadTeamData, loadTeams, refreshUnreadCounts, isPreviewMode]);
+  }, [hasParentRealtime, selectedTeamId, currentTeam, loadTeamData, loadTeams, refreshUnreadCounts, isPreviewMode]);
 
   const isLocked = Boolean(openRequest);
 
@@ -571,9 +590,9 @@ export function CaptainView({
             >
               <MessageSquare className="h-4 w-4" />
               Mesajlar
-              {totalUnreadMessages > 0 && (
+              {effectiveUnreadMessages > 0 && (
                 <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white">
-                  {totalUnreadMessages}
+                  {effectiveUnreadMessages}
                 </span>
               )}
             </button>
@@ -582,8 +601,8 @@ export function CaptainView({
 
         {activeTab === 'messages' ? (
           <MessagesTab
-            realtimeSignal={realtimeSignal}
-            onUnreadChange={refreshUnreadCounts}
+            realtimeSignal={effectiveRealtimeSignal}
+            onUnreadChange={effectiveOnUnreadChange}
           />
         ) : (
           <div className="space-y-6">

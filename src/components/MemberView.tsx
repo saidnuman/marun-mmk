@@ -17,6 +17,9 @@ interface MemberViewProps {
   selectedTeamIdOverride?: string;
   onSelectTeamOverride?: (teamId: string) => void;
   teamRoleBadges?: Record<string, string>;
+  totalUnreadOverride?: number;
+  realtimeSignalOverride?: number;
+  onUnreadChangeOverride?: () => void;
 }
 
 export function MemberView({
@@ -24,6 +27,9 @@ export function MemberView({
   selectedTeamIdOverride,
   onSelectTeamOverride,
   teamRoleBadges,
+  totalUnreadOverride,
+  realtimeSignalOverride,
+  onUnreadChangeOverride,
 }: MemberViewProps = {}) {
   const { profile, realProfile, isPreviewMode, previewTarget, previewData } = useAuth();
   const [activeTab, setActiveTab] = useState<MemberTab>('team');
@@ -53,13 +59,20 @@ export function MemberView({
     }
   }, [isPreviewMode, realProfile?.is_founder, previewTarget?.email]);
 
-  useEffect(() => {
-    void refreshUnreadCount();
-  }, [refreshUnreadCount]);
+  const hasParentRealtime = onUnreadChangeOverride !== undefined;
+  const effectiveUnreadMessages = hasParentRealtime ? (totalUnreadOverride ?? 0) : totalUnreadMessages;
+  const effectiveRealtimeSignal = hasParentRealtime ? (realtimeSignalOverride ?? 0) : realtimeSignal;
+  const effectiveOnUnreadChange = hasParentRealtime ? onUnreadChangeOverride! : refreshUnreadCount;
 
-  // Tek hafif Realtime kanalı (Üye oturumu için)
   useEffect(() => {
-    if (isPreviewMode) return;
+    if (!hasParentRealtime) {
+      void refreshUnreadCount();
+    }
+  }, [hasParentRealtime, refreshUnreadCount]);
+
+  // Tek hafif Realtime kanalı (yalnızca üst bileşenden sağlanmadıysa açılır)
+  useEffect(() => {
+    if (hasParentRealtime || isPreviewMode) return;
     const channel = supabase
       .channel('member-realtime-messages')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, () => {
@@ -75,7 +88,7 @@ export function MemberView({
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [isPreviewMode, refreshUnreadCount]);
+  }, [hasParentRealtime, isPreviewMode, refreshUnreadCount]);
 
   const isControlled = Boolean(teamsOverride && onSelectTeamOverride);
   const teams = isControlled ? teamsOverride! : internalTeams;
@@ -152,8 +165,8 @@ export function MemberView({
             team_id: m.team_id,
             full_name: m.full_name,
             role: m.role,
-            email: m.email,
-            secondary_email: m.secondary_email ?? null,
+            email: isSelf ? m.email : null,
+            secondary_email: isSelf ? (m.secondary_email ?? null) : null,
             phone: isSelf ? m.phone : null,
             student_no: isSelf ? m.student_no : null,
             department: isSelf ? m.department : null,
@@ -230,9 +243,9 @@ export function MemberView({
             >
               <MessageSquare className="h-4 w-4" />
               Mesajlar
-              {totalUnreadMessages > 0 && (
+              {effectiveUnreadMessages > 0 && (
                 <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white">
-                  {totalUnreadMessages}
+                  {effectiveUnreadMessages}
                 </span>
               )}
             </button>
@@ -241,8 +254,8 @@ export function MemberView({
 
         {activeTab === 'messages' ? (
           <MessagesTab
-            realtimeSignal={realtimeSignal}
-            onUnreadChange={refreshUnreadCount}
+            realtimeSignal={effectiveRealtimeSignal}
+            onUnreadChange={effectiveOnUnreadChange}
           />
         ) : (
         <div className="space-y-6">
@@ -331,7 +344,11 @@ export function MemberView({
                         <RoleBadge role={m.role} />
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
-                        <MemberEmailCell email={m.email} secondaryEmail={m.secondary_email} />
+                        {m.is_self ? (
+                          <MemberEmailCell email={m.email} secondaryEmail={m.secondary_email} />
+                        ) : (
+                          <span className="text-xs text-slate-400">Gizli</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                         {m.is_self ? (m.phone || '—') : <span className="text-xs text-slate-400">Gizli</span>}

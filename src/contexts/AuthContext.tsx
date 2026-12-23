@@ -1,8 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import { getMyAccessProfile, setPreviewModeGuard } from '../lib/api';
-import type { AccessProfile, Member, Team } from '../types/database';
+import { getMyCapabilities, setPreviewModeGuard } from '../lib/api';
+import type { AccessProfile, Member, Team, UserCapabilities } from '../types/database';
 
 export interface PreviewTarget {
   key: string;
@@ -14,11 +14,15 @@ export interface PreviewTarget {
   effectiveRole: 'super_admin' | 'captain' | 'member';
   isFounder?: boolean;
   canManageAdmins?: boolean;
+  isFullSuperAdmin?: boolean;
+  isStandardSuperAdmin?: boolean;
+  isAnySuperAdmin?: boolean;
   roleBadgeLabel: string;
   roleDetailLabel: string;
   teamNames: string[];
   captainTeamIds: string[];
   memberTeamIds: string[];
+  allAffiliatedTeamIds: string[];
 }
 
 export interface PreviewDataSnapshot {
@@ -28,9 +32,13 @@ export interface PreviewDataSnapshot {
 
 interface AuthContextValue {
   session: Session | null;
-  /** Effective profile (simulated user when in preview mode, otherwise realProfile) */
+  /** Effective union capabilities (simulated user when in preview mode, otherwise realCapabilities) */
+  capabilities: UserCapabilities | null;
+  /** Real authenticated union capabilities from Supabase */
+  realCapabilities: UserCapabilities | null;
+  /** Effective profile alias (same object as capabilities) */
   profile: AccessProfile | null;
-  /** Real authenticated profile from Supabase */
+  /** Real authenticated profile alias (same object as realCapabilities) */
   realProfile: AccessProfile | null;
   isPreviewMode: boolean;
   previewTarget: PreviewTarget | null;
@@ -77,10 +85,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       try {
         setError(null);
-        const accessProfile = await getMyAccessProfile();
+        const accessProfile = await getMyCapabilities();
         activeUserKeyRef.current = getSessionUserKey(currentSession);
         setRealProfile(accessProfile);
-        if (accessProfile.role !== 'super_admin') {
+        if (!accessProfile.is_any_super_admin) {
           clearPreviewState();
         }
       } catch (err) {
@@ -213,16 +221,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const profile = useMemo<AccessProfile | null>(() => {
     if (!realProfile) return null;
-    if (realProfile.role === 'super_admin' && previewTarget) {
+    if (realProfile.is_any_super_admin && previewTarget) {
+      const isAnyAdmin =
+        Boolean(previewTarget.isAnySuperAdmin) || previewTarget.effectiveRole === 'super_admin';
+      const isFounder = isAnyAdmin && Boolean(previewTarget.isFounder);
+      const isFull =
+        isAnyAdmin &&
+        (isFounder || Boolean(previewTarget.isFullSuperAdmin) || Boolean(previewTarget.canManageAdmins));
+      const isStd = isAnyAdmin && !isFull;
+      const allAffiliated =
+        previewTarget.allAffiliatedTeamIds.length > 0
+          ? previewTarget.allAffiliatedTeamIds
+          : Array.from(new Set([...previewTarget.captainTeamIds, ...previewTarget.memberTeamIds]));
+      const capSet = new Set(previewTarget.captainTeamIds);
+      const memberOnly = previewTarget.memberTeamIds.filter((id) => !capSet.has(id));
+
       return {
-        role: previewTarget.effectiveRole,
+        role: isAnyAdmin
+          ? 'super_admin'
+          : previewTarget.captainTeamIds.length > 0
+            ? 'captain'
+            : allAffiliated.length > 0
+              ? 'member'
+              : 'unauthorized',
         email: previewTarget.email,
         full_name: previewTarget.fullName,
-        is_founder: previewTarget.effectiveRole === 'super_admin' ? Boolean(previewTarget.isFounder) : false,
-        can_manage_admins:
-          previewTarget.effectiveRole === 'super_admin' ? Boolean(previewTarget.canManageAdmins) : false,
+        is_authorized: isAnyAdmin || allAffiliated.length > 0,
+        is_founder: isFounder,
+        can_manage_admins: isFull,
+        is_full_super_admin: isFull,
+        is_standard_super_admin: isStd,
+        is_any_super_admin: isAnyAdmin,
         captain_team_ids: previewTarget.captainTeamIds,
-        member_team_ids: previewTarget.memberTeamIds,
+        member_team_ids: memberOnly,
+        all_affiliated_team_ids: allAffiliated,
         primary_super_admin_name: realProfile.primary_super_admin_name,
       };
     }
@@ -233,6 +265,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         session,
+        capabilities: profile,
+        realCapabilities: realProfile,
         profile,
         realProfile,
         isPreviewMode,

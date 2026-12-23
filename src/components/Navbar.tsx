@@ -24,17 +24,23 @@ export function Navbar({
   teamRoleBadges,
   activeRoleOverride,
 }: NavbarProps) {
-  const { profile, realProfile, isPreviewMode, signOut } = useAuth();
+  const { capabilities, profile, realProfile, isPreviewMode, signOut } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
   const effectiveRole = activeRoleOverride ?? profile?.role;
+  const adminExtraHat =
+    effectiveRole === 'super_admin' && (capabilities?.captain_team_ids?.length ?? 0) > 0
+      ? ' + Kaptan'
+      : effectiveRole === 'super_admin' && (capabilities?.member_team_ids?.length ?? 0) > 0
+        ? ' + Üye'
+        : '';
   const roleLabel =
     effectiveRole === 'super_admin'
       ? profile?.is_founder
         ? 'Kurucu Süper Admin'
         : profile?.can_manage_admins
-          ? 'Tam Yetkili Süper Admin'
-          : 'Standart Süper Admin'
+          ? `Tam Yetkili Süper Admin${adminExtraHat}`
+          : `Standart Süper Admin${adminExtraHat}`
       : effectiveRole === 'captain'
         ? 'Takım Kaptanı'
         : 'Üye (Salt Okunur)';
@@ -75,7 +81,7 @@ export function Navbar({
               {teamsForSwitcher.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
-                  {teamRoleBadges?.[t.id] ? ` (${teamRoleBadges[t.id]})` : ''}
+                  {teamRoleBadges?.[t.id] ? ` • ${teamRoleBadges[t.id]}` : ''}
                 </option>
               ))}
             </select>

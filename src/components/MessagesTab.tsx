@@ -113,16 +113,6 @@ export function MessagesTab({ realtimeSignal = 0, onUnreadChange }: MessagesTabP
   const isReadOnlyPreview = isPreviewMode && isRealFounder;
   const previewEmail = isReadOnlyPreview ? (previewTarget?.email || null) : null;
 
-  const effectiveTier = useMemo<'founder' | 'full_admin' | 'standard_admin' | 'captain' | 'member'>(() => {
-    if (profile?.role === 'super_admin') {
-      if (profile.is_founder) return 'founder';
-      if (profile.can_manage_admins) return 'full_admin';
-      return 'standard_admin';
-    }
-    if (profile?.role === 'captain') return 'captain';
-    return 'member';
-  }, [profile]);
-
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loadingConvs, setLoadingConvs] = useState(true);
   const [selectedView, setSelectedView] = useState<'reports' | string>('');
@@ -447,91 +437,41 @@ export function MessagesTab({ realtimeSignal = 0, onUnreadChange }: MessagesTabP
     }
   };
 
-  // Group conversations cleanly by user's role (Section 2E)
+  // Birleşik Yetki (Union) uyumlu, karmaşık olmayan gruplu sohbet listesi (Bölüm 3E)
   const sidebarGroups = useMemo<SidebarGroup[]>(() => {
     const active = conversations.filter((c) => !c.is_archived);
     const archived = conversations.filter((c) => c.is_archived);
 
     const isAdminDirect = (c: ConversationSummary) =>
-      c.type === 'direct' && ADMIN_ROLE_LABELS.has(c.other_role ?? '');
-    const isCaptainDirect = (c: ConversationSummary) =>
-      c.type === 'direct' && c.other_role === 'Takım Kaptanı';
-    const isMemberDirect = (c: ConversationSummary) =>
-      c.type === 'direct' && !isAdminDirect(c) && !isCaptainDirect(c);
+      c.type === 'direct' &&
+      (ADMIN_ROLE_LABELS.has(c.other_role ?? '') || (c.other_role ?? '').includes('Süper Admin'));
 
-    const groups: SidebarGroup[] = [];
-
-    if (effectiveTier === 'founder' || effectiveTier === 'full_admin') {
-      groups.push({
+    const groups: SidebarGroup[] = [
+      {
         key: 'management',
         label: 'Yönetim',
         items: active.filter((c) => c.type === 'super_admin_group' || isAdminDirect(c)),
-      });
-      groups.push({
+      },
+      {
         key: 'team_channels',
         label: 'Takım Kanalları',
         items: active.filter((c) => c.type === 'team_group'),
-      });
-      groups.push({
+      },
+      {
         key: 'captains_members',
-        label: 'Kaptanlar & Üyeler',
+        label: 'Takım Kaptanları & Üyeler',
         items: active.filter((c) => c.type === 'direct' && !isAdminDirect(c)),
-      });
-    } else if (effectiveTier === 'standard_admin') {
-      groups.push({
-        key: 'management',
-        label: 'Yönetim',
-        items: active.filter((c) => c.type === 'super_admin_group' || isAdminDirect(c)),
-      });
-      groups.push({
-        key: 'captains',
-        label: 'Takım Kaptanları',
-        items: active.filter((c) => c.type === 'direct' && !isAdminDirect(c)),
-      });
-    } else if (effectiveTier === 'captain') {
-      groups.push({
-        key: 'team_channels',
-        label: 'Takım Kanallarım',
-        items: active.filter((c) => c.type === 'team_group'),
-      });
-      groups.push({
-        key: 'management',
-        label: 'Yönetim (Süper Adminler)',
-        items: active.filter(isAdminDirect),
-      });
-      groups.push({
-        key: 'members',
-        label: 'Takım Üyelerim',
-        items: active.filter((c) => c.type === 'direct' && !isAdminDirect(c)),
-      });
-    } else {
-      // Normal Member
-      groups.push({
-        key: 'team_channels',
-        label: 'Takım Kanallarım',
-        items: active.filter((c) => c.type === 'team_group'),
-      });
-      groups.push({
-        key: 'captains',
-        label: 'Takım Kaptanlarım',
-        items: active.filter((c) => isCaptainDirect(c) || isMemberDirect(c)),
-      });
-      groups.push({
-        key: 'management',
-        label: 'Yönetim (Kurucu & Tam Yetkili)',
-        items: active.filter(isAdminDirect),
-      });
-    }
+      },
+      {
+        key: 'archive',
+        label: 'Arşiv',
+        items: archived,
+      },
+    ];
 
-    groups.push({
-      key: 'archive',
-      label: 'Arşiv',
-      items: archived,
-    });
-
-    // Empty groups do not clutter the sidebar
+    // Boş gruplar sol menüyü kalabalık etmez
     return groups.filter((g) => g.items.length > 0);
-  }, [conversations, effectiveTier]);
+  }, [conversations]);
 
   const unreadReportsCount = useMemo(
     () => reports.filter((r) => !r.is_resolved).length,
