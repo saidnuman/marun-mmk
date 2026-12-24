@@ -1,4 +1,5 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Box, CircularProgress, Stack, Typography } from '@mui/material';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ToastProvider } from './contexts/ToastContext';
@@ -18,12 +19,22 @@ function AppContent() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-        <div className="text-center space-y-2">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-sky-600 dark:border-slate-700 dark:border-t-sky-400" />
-          <p className="text-xs text-slate-500 dark:text-slate-400">Oturum ve yetki doğrulanıyor...</p>
-        </div>
-      </div>
+      <Box
+        sx={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          bgcolor: 'background.default',
+        }}
+      >
+        <Stack spacing={1.5} sx={{ alignItems: 'center' }}>
+          <CircularProgress size={32} />
+          <Typography variant="caption" color="text.secondary">
+            Oturum ve yetki doğrulanıyor...
+          </Typography>
+        </Stack>
+      </Box>
     );
   }
 
@@ -38,24 +49,24 @@ function AppContent() {
   if (capabilities.is_any_super_admin) {
     return (
       <>
-        <SuperAdminView key={previewTarget?.key ?? 'real-admin'} />
         <PreviewFloatingBadge />
+        <SuperAdminView key={previewTarget?.key ?? 'real-admin'} />
       </>
     );
   }
 
   return (
     <>
-      <HybridUserView key={previewTarget?.key ?? 'real-user'} />
       <PreviewFloatingBadge />
+      <HybridUserView key={previewTarget?.key ?? 'real-user'} />
     </>
   );
 }
 
 export function App() {
   return (
-    <ErrorBoundary>
-      <ThemeProvider>
+    <ThemeProvider>
+      <ErrorBoundary>
         <AuthProvider>
           <ToastProvider>
             <HashRouter>
@@ -66,8 +77,8 @@ export function App() {
             </HashRouter>
           </ToastProvider>
         </AuthProvider>
-      </ThemeProvider>
-    </ErrorBoundary>
+      </ErrorBoundary>
+    </ThemeProvider>
   );
 }
 

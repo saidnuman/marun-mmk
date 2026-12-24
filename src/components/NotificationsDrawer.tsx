@@ -1,5 +1,23 @@
 import { useState } from 'react';
-import { Bell, Clock, CheckCircle2, XCircle, Eye, X, History, ShieldAlert } from 'lucide-react';
+import {
+  Box,
+  Button,
+  Chip,
+  Divider,
+  Drawer,
+  IconButton,
+  Paper,
+  Stack,
+  Typography,
+} from '@mui/material';
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import AdminPanelSettingsOutlinedIcon from '@mui/icons-material/AdminPanelSettingsOutlined';
+import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
+import CloseIcon from '@mui/icons-material/Close';
+import HistoryIcon from '@mui/icons-material/History';
+import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { PREVIEW_SIMULATED_TOAST, resolveAdminChangeRequest } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -32,8 +50,6 @@ export function NotificationsDrawer({
   const { isPreviewMode } = useAuth();
   const { showToast } = useToast();
   const [resolvingId, setResolvingId] = useState<string | null>(null);
-
-  if (!open) return null;
 
   const pendingCaptainRequests = requests.filter((r) => r.resolved_at === null);
   const historyCaptainRequests = requests.filter((r) => r.resolved_at !== null).slice(0, 20);
@@ -68,218 +84,236 @@ export function NotificationsDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/50 backdrop-blur-[1px]">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col h-full">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <Bell className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Onay Bekleyenler ({totalPending})
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Drawer
+      anchor="right"
+      open={open}
+      onClose={onClose}
+      slotProps={{
+        paper: {
+          sx: {
+            width: { xs: '100vw', sm: 440 },
+            display: 'flex',
+            flexDirection: 'column',
+          },
+        },
+      }}
+    >
+      <Stack
+        direction="row"
+        sx={{ alignItems: 'center', justifyContent: 'space-between', px: 2.5, py: 2, borderBottom: 1, borderColor: 'divider' }}
+      >
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <NotificationsOutlinedIcon color="primary" fontSize="small" />
+          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+            Onay Bekleyenler ({totalPending})
+          </Typography>
+        </Stack>
+        <IconButton size="small" onClick={onClose} aria-label="Kapat">
+          <CloseIcon fontSize="small" />
+        </IconButton>
+      </Stack>
 
-        {/* Üst Bölüm: Bekleyen Talepler (Admin Talepleri + Kaptan Talepleri) */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            Bekleyen Talepler
-          </div>
+      {/* Üst Bölüm: Bekleyen Talepler */}
+      <Box sx={{ flex: 1, overflowY: 'auto', p: 2 }}>
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ fontWeight: 700, display: 'block', mb: 1.5, textTransform: 'uppercase', letterSpacing: '0.04em' }}
+        >
+          Bekleyen Talepler
+        </Typography>
 
-          {totalPending === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+        {totalPending === 0 ? (
+          <Paper sx={{ p: 3, textAlign: 'center', borderStyle: 'dashed' }}>
+            <Typography variant="caption" color="text.secondary">
               Onay bekleyen talep bulunmuyor.
-            </div>
-          ) : (
-            <>
-              {/* Admin Onay Havuzu Talepleri */}
-              {pendingAdminRequests.map((req) => {
-                const busy = resolvingId === req.id;
-                return (
-                  <div
-                    key={req.id}
-                    className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3.5 dark:border-indigo-800/60 dark:bg-indigo-950/25 space-y-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                            <ShieldAlert className="h-3 w-3" />
-                            Admin Talebi
-                          </span>
-                          <span className="text-xs font-bold text-slate-900 dark:text-white">
-                            {ADMIN_ACTION_LABELS[req.action_type]}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-slate-800 dark:text-slate-200">
-                          Hedef: <strong>{req.target_full_name}</strong> ({req.target_email})
-                        </p>
-                        <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-                          Talep eden: {req.requested_by_name}
-                        </p>
-                        {req.note && (
-                          <p className="mt-1 rounded bg-white/70 px-2 py-1 text-[11px] text-slate-600 dark:bg-slate-900/60 dark:text-slate-300">
-                            Not: {req.note}
-                          </p>
-                        )}
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1">
-                          <Clock className="h-3 w-3" />
-                          {new Date(req.created_at).toLocaleString('tr-TR')}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-end gap-2 pt-1 border-t border-indigo-200/70 dark:border-indigo-800/50">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleResolveAdminRequest(req, 'rejected')}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300 dark:hover:bg-rose-950/40 cursor-pointer"
+            </Typography>
+          </Paper>
+        ) : (
+          <Stack spacing={1.5}>
+            {pendingAdminRequests.map((req) => {
+              const busy = resolvingId === req.id;
+              return (
+                <Paper key={req.id} sx={{ p: 2, borderColor: 'primary.main' }}>
+                  <Stack spacing={1}>
+                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                      <Chip
+                        icon={<AdminPanelSettingsOutlinedIcon sx={{ fontSize: 13 }} />}
+                        label="Admin Talebi"
+                        color="primary"
+                        size="small"
+                        sx={{ height: 20, fontSize: '0.68rem' }}
+                      />
+                      <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                        {ADMIN_ACTION_LABELS[req.action_type]}
+                      </Typography>
+                    </Stack>
+                    <Typography variant="caption">
+                      Hedef: <strong>{req.target_full_name}</strong> ({req.target_email})
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Talep eden: {req.requested_by_name}
+                    </Typography>
+                    {req.note && (
+                      <Typography
+                        variant="caption"
+                        sx={{ p: 1, bgcolor: 'background.default', borderRadius: 1, display: 'block' }}
                       >
-                        <XCircle className="h-3.5 w-3.5" />
-                        Reddet
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleResolveAdminRequest(req, 'approved')}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        {busy ? 'İşleniyor...' : 'Onayla'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/* Kaptan Değişiklik Talepleri */}
-              {pendingCaptainRequests.map((req) => {
-                const pendingItemCount = (req.items ?? []).filter((i) => i.item_status === 'pending').length;
-                return (
-                  <div
-                    key={req.id}
-                    className="rounded-lg border border-amber-200 bg-amber-50/40 p-3.5 dark:border-amber-800/60 dark:bg-amber-950/20"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-sm text-slate-900 dark:text-white truncate">
-                          {req.team?.name || 'Takım'}
-                        </p>
-                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                          {req.submitted_by_name}
-                        </p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1">
-                          <Clock className="h-3 w-3" />
-                          {new Date(req.created_at).toLocaleString('tr-TR')} • {pendingItemCount} bekleyen kalem
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onInspect(req)}
-                        className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                        İncele
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </>
-          )}
-        </div>
-
-        {/* Alt Şerit: Cevaplanan / Geçmiş Talepler */}
-        <div className="border-t border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-950/60 max-h-72 overflow-y-auto p-4 space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            <History className="h-3.5 w-3.5" />
-            Cevaplanan / Geçmiş Talepler
-          </div>
-
-          {historyAdminRequests.length === 0 && historyCaptainRequests.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400 py-2">Henüz geçmiş talep yok.</p>
-          ) : (
-            <>
-              {historyAdminRequests.map((req) => (
-                <div
-                  key={req.id}
-                  className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900 space-y-1"
-                >
-                  <div className="flex items-center gap-1.5">
-                    {req.status === 'rejected' ? (
-                      <XCircle className="h-3.5 w-3.5 text-rose-500 shrink-0" />
-                    ) : (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                        Not: {req.note}
+                      </Typography>
                     )}
-                    <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 dark:bg-indigo-900/50 dark:text-indigo-300">
-                      Admin Talebi
-                    </span>
-                    <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                    <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', color: 'text.secondary' }}>
+                      <AccessTimeIcon sx={{ fontSize: 13 }} />
+                      <Typography variant="caption" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {new Date(req.created_at).toLocaleString('tr-TR')}
+                      </Typography>
+                    </Stack>
+                    <Divider />
+                    <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="error"
+                        disabled={busy}
+                        startIcon={<CancelOutlinedIcon fontSize="small" />}
+                        onClick={() => void handleResolveAdminRequest(req, 'rejected')}
+                      >
+                        Reddet
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        color="success"
+                        disabled={busy}
+                        startIcon={<CheckCircleOutlineIcon fontSize="small" />}
+                        onClick={() => void handleResolveAdminRequest(req, 'approved')}
+                      >
+                        {busy ? 'İşleniyor...' : 'Onayla'}
+                      </Button>
+                    </Stack>
+                  </Stack>
+                </Paper>
+              );
+            })}
+
+            {pendingCaptainRequests.map((req) => {
+              const pendingItemCount = (req.items ?? []).filter((i) => i.item_status === 'pending').length;
+              return (
+                <Paper key={req.id} sx={{ p: 2, borderColor: 'warning.main' }}>
+                  <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5 }}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="body2" noWrap sx={{ fontWeight: 700 }}>
+                        {req.team?.name || 'Takım'}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                        {req.submitted_by_name}
+                      </Typography>
+                      <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', color: 'text.secondary', mt: 0.5 }}>
+                        <AccessTimeIcon sx={{ fontSize: 13 }} />
+                        <Typography variant="caption" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {new Date(req.created_at).toLocaleString('tr-TR')} • {pendingItemCount} bekleyen kalem
+                        </Typography>
+                      </Stack>
+                    </Box>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      startIcon={<VisibilityOutlinedIcon fontSize="small" />}
+                      onClick={() => onInspect(req)}
+                      sx={{ flexShrink: 0 }}
+                    >
+                      İncele
+                    </Button>
+                  </Stack>
+                </Paper>
+              );
+            })}
+          </Stack>
+        )}
+      </Box>
+
+      {/* Alt Şerit: Cevaplanan / Geçmiş Talepler */}
+      <Divider />
+      <Box sx={{ maxHeight: 280, overflowY: 'auto', p: 2, bgcolor: 'background.default' }}>
+        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', mb: 1.25 }}>
+          <HistoryIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}
+          >
+            Cevaplanan / Geçmiş Talepler
+          </Typography>
+        </Stack>
+
+        {historyAdminRequests.length === 0 && historyCaptainRequests.length === 0 ? (
+          <Typography variant="caption" color="text.secondary">
+            Henüz geçmiş talep yok.
+          </Typography>
+        ) : (
+          <Stack spacing={1}>
+            {historyAdminRequests.map((req) => (
+              <Paper key={req.id} sx={{ p: 1.25 }}>
+                <Stack spacing={0.5}>
+                  <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+                    {req.status === 'rejected' ? (
+                      <CancelOutlinedIcon sx={{ fontSize: 15, color: 'error.main' }} />
+                    ) : (
+                      <CheckCircleOutlineIcon sx={{ fontSize: 15, color: 'success.main' }} />
+                    )}
+                    <Chip label="Admin Talebi" size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.65rem' }} />
+                    <Typography variant="caption" noWrap sx={{ fontWeight: 600 }}>
                       {ADMIN_ACTION_LABELS[req.action_type]}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    </Typography>
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary">
                     Hedef: <strong>{req.target_full_name}</strong> ({req.target_email})
-                  </p>
-                  <p
-                    className={`text-[11px] font-medium ${
-                      req.status === 'approved'
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-rose-700 dark:text-rose-400'
-                    }`}
+                  </Typography>
+                  <Typography
+                    variant="caption"
+                    color={req.status === 'approved' ? 'success.main' : 'error.main'}
+                    sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
                   >
                     Bu talep {req.decided_by_name || req.decided_by_email || 'Yetkili'} tarafından{' '}
                     {req.decided_at ? new Date(req.decided_at).toLocaleString('tr-TR') : ''} tarihinde{' '}
                     {req.status === 'approved' ? 'ONAYLANDI' : 'REDDEDİLDİ'}
-                  </p>
-                </div>
-              ))}
+                  </Typography>
+                </Stack>
+              </Paper>
+            ))}
 
-              {historyCaptainRequests.map((req) => (
-                <div
-                  key={req.id}
-                  className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+            {historyCaptainRequests.map((req) => (
+              <Paper key={req.id} sx={{ p: 1.25 }}>
+                <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
                       {req.status === 'rejected' ? (
-                        <XCircle className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                        <CancelOutlinedIcon sx={{ fontSize: 15, color: 'error.main' }} />
                       ) : (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                        <CheckCircleOutlineIcon sx={{ fontSize: 15, color: 'success.main' }} />
                       )}
-                      <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                      <Typography variant="caption" noWrap sx={{ fontWeight: 600 }}>
                         {req.team?.name || 'Takım'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      </Typography>
+                    </Stack>
+                    <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                       {req.status === 'approved'
                         ? 'Onaylandı'
                         : req.status === 'rejected'
                           ? 'Reddedildi'
                           : 'Kısmen Onaylandı'}{' '}
                       • {req.resolved_at ? new Date(req.resolved_at).toLocaleDateString('tr-TR') : ''}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onInspect(req)}
-                    className="text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400 shrink-0 cursor-pointer"
-                  >
+                    </Typography>
+                  </Box>
+                  <Button size="small" variant="text" onClick={() => onInspect(req)}>
                     Detay
-                  </button>
-                </div>
-              ))}
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+                  </Button>
+                </Stack>
+              </Paper>
+            ))}
+          </Stack>
+        )}
+      </Box>
+    </Drawer>
   );
 }

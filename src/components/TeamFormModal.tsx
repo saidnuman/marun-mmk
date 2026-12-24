@@ -1,5 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import {
+  Alert,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  IconButton,
+  InputLabel,
+  MenuItem,
+  Select,
+  Stack,
+  TextField,
+} from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 import { TEAM_STATUSES, type Team, type TeamStatus } from '../types/database';
 import { clearDraft, readDraft, writeDraft } from '../lib/draftStorage';
 
@@ -67,96 +83,72 @@ export function TeamFormModal({ title, initial, draftKey, onClose, onSave }: Tea
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]">
-      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">{title}</h2>
-          <button
-            type="button"
-            onClick={handleCancel}
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Dialog open onClose={handleCancel} maxWidth="xs" fullWidth>
+      <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span>{title}</span>
+        <IconButton size="small" onClick={handleCancel} aria-label="Kapat">
+          <CloseIcon fontSize="small" />
+        </IconButton>
+      </DialogTitle>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          {error && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
-              {error}
-            </div>
-          )}
+      <Box component="form" onSubmit={handleSubmit}>
+        <DialogContent sx={{ pt: 2.5 }}>
+          <Stack spacing={2}>
+            {error && <Alert severity="error">{error}</Alert>}
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              Takım Adı <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
+            <TextField
+              label="Takım Adı"
+              required
+              fullWidth
               value={name}
               onChange={(e) => setName(e.target.value)}
-              required
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
-          </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Kategori</label>
-            <input
-              type="text"
+            <TextField
+              label="Kategori"
+              fullWidth
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               placeholder="Örn: İHA, İnsansız Kara Aracı, Roket, Su Altı..."
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
-          </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Durum</label>
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as TeamStatus)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-            >
-              {TEAM_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
+            <FormControl fullWidth size="small">
+              <InputLabel id="team-status-select-label">Durum</InputLabel>
+              <Select
+                labelId="team-status-select-label"
+                label="Durum"
+                value={status}
+                onChange={(e) => setStatus(e.target.value as TeamStatus)}
+              >
+                {TEAM_STATUSES.map((s) => (
+                  <MenuItem key={s} value={s}>
+                    {s}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              İletişim / Durum Notu
-            </label>
-            <textarea
+            <TextField
+              label="İletişim / Durum Notu"
+              multiline
               rows={3}
+              fullWidth
               value={contactNote}
               onChange={(e) => setContactNote(e.target.value)}
               placeholder="İrtibat bilgisi veya kısa takım durum notu..."
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
-          </div>
+          </Stack>
+        </DialogContent>
 
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              İptal
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
-            >
-              {saving ? 'Kaydediliyor...' : 'Kaydet'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <DialogActions>
+          <Button variant="outlined" color="inherit" onClick={handleCancel}>
+            İptal
+          </Button>
+          <Button type="submit" variant="contained" disabled={saving}>
+            {saving ? 'Kaydediliyor...' : 'Kaydet'}
+          </Button>
+        </DialogActions>
+      </Box>
+    </Dialog>
   );
 }

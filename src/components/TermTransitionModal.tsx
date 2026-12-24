@@ -1,5 +1,22 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CalendarArrowUp, X } from 'lucide-react';
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  IconButton,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
+import EventRepeatOutlinedIcon from '@mui/icons-material/EventRepeatOutlined';
 import { transitionToNewAcademicTerm } from '../lib/api';
 import { useToast } from '../contexts/ToastContext';
 import type { AcademicTerm } from '../types/database';
@@ -61,124 +78,127 @@ export function TermTransitionModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]">
-      <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900 max-h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
-            <CalendarArrowUp className="h-5 w-5 shrink-0" />
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Yeni Döneme Geçiş (Çift Doğrulama)
-            </h2>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-slate-800"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Dialog
+      open
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      maxWidth="sm"
+      fullWidth
+    >
+      <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <EventRepeatOutlinedIcon color="warning" fontSize="small" />
+          <span>Yeni Döneme Geçiş (Çift Doğrulama)</span>
+        </Stack>
+        <IconButton size="small" disabled={busy} onClick={onClose} aria-label="Kapat">
+          <CloseIcon fontSize="small" />
+        </IconButton>
+      </DialogTitle>
 
-        <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-4">
-          <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
-            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-            <div className="space-y-1 leading-relaxed">
-              <p>
-                <strong>{activeTerm.label}</strong> döneminin tüm takım, üye ve eski üye verileri salt okunur anlık
-                görüntü (snapshot) olarak <strong>Dönem Geçmişi</strong> arşivine kaydedilecektir.
-              </p>
-              <p>
-                Mevcut takımlar ve üyeler yeni döneme devreder; Google Drive bağlantıları temizlenir ki yeni dönem
-                dosyaları ayrı alt klasöre oluşturulsun (eski Drive arşivi korunur).
-              </p>
-            </div>
-          </div>
+      <Box component="form" onSubmit={handleSubmit}>
+        <DialogContent sx={{ pt: 2.5 }}>
+          <Stack spacing={2}>
+            <Alert severity="warning" variant="outlined">
+              <Stack spacing={0.5}>
+                <Typography variant="caption">
+                  <strong>{activeTerm.label}</strong> döneminin tüm takım, üye ve eski üye verileri salt okunur anlık
+                  görüntü (snapshot) olarak <strong>Dönem Geçmişi</strong> arşivine kaydedilecektir.
+                </Typography>
+                <Typography variant="caption">
+                  Mevcut takımlar ve üyeler yeni döneme devreder; Google Drive bağlantıları temizlenir ki yeni dönem
+                  dosyaları ayrı alt klasöre oluşturulsun (eski Drive arşivi korunur).
+                </Typography>
+              </Stack>
+            </Alert>
 
-          {error && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
-              {error}
-            </div>
-          )}
+            {error && <Alert severity="error">{error}</Alert>}
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              Yeni Dönem Adı (YYYY-YYYY)
-            </label>
-            <input
-              type="text"
+            <TextField
+              label="Yeni Dönem Adı (YYYY-YYYY)"
+              fullWidth
               value={nextLabel}
               onChange={(e) => setNextLabel(e.target.value)}
               disabled={busy}
               placeholder={suggestedLabel}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              slotProps={{ htmlInput: { style: { fontFamily: 'monospace' } } }}
             />
-          </div>
 
-          <div className="space-y-2.5">
-            <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={resetIsg}
-                onChange={(e) => setResetIsg(e.target.checked)}
+            <Stack spacing={1}>
+              <Paper sx={{ px: 1.5, py: 0.75, bgcolor: 'background.default' }}>
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      size="small"
+                      checked={resetIsg}
+                      onChange={(e) => setResetIsg(e.target.checked)}
+                      disabled={busy}
+                    />
+                  }
+                  label={
+                    <Typography variant="caption">
+                      Yeni dönem için tüm üyelerin İSG durumunu sıfırla (<strong>Eksik</strong> yap ve İSG form
+                      linkini temizle)
+                    </Typography>
+                  }
+                  sx={{ m: 0 }}
+                />
+              </Paper>
+
+              <Paper sx={{ px: 1.5, py: 0.75, bgcolor: 'background.default' }}>
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      size="small"
+                      checked={resetTeamStatus}
+                      onChange={(e) => setResetTeamStatus(e.target.checked)}
+                      disabled={busy}
+                    />
+                  }
+                  label={
+                    <Typography variant="caption">
+                      Yeni dönem için tüm aktif takımların durumunu <strong>Belirsiz</strong> yap
+                    </Typography>
+                  }
+                  sx={{ m: 0 }}
+                />
+              </Paper>
+            </Stack>
+
+            <Alert severity="error" variant="outlined" icon={false} sx={{ '& .MuiAlert-message': { width: '100%' } }}>
+              <Typography variant="caption" sx={{ display: 'block', mb: 1 }}>
+                Geçişi onaylamak için aşağıya yeni dönem adını{' '}
+                <Box component="strong" sx={{ fontFamily: 'monospace', userSelect: 'all' }}>
+                  {trimmedNext || suggestedLabel}
+                </Box>{' '}
+                yazın:
+              </Typography>
+              <TextField
+                fullWidth
+                value={confirmInput}
+                onChange={(e) => setConfirmInput(e.target.value)}
                 disabled={busy}
-                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                placeholder={trimmedNext || suggestedLabel}
+                slotProps={{ htmlInput: { style: { fontFamily: 'monospace' } } }}
               />
-              <span>
-                Yeni dönem için tüm üyelerin İSG durumunu sıfırla (<strong>Eksik</strong> yap ve İSG form linkini
-                temizle)
-              </span>
-            </label>
+            </Alert>
+          </Stack>
+        </DialogContent>
 
-            <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={resetTeamStatus}
-                onChange={(e) => setResetTeamStatus(e.target.checked)}
-                disabled={busy}
-                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-              />
-              <span>
-                Yeni dönem için tüm aktif takımların durumunu <strong>Belirsiz</strong> yap
-              </span>
-            </label>
-          </div>
-
-          <div className="rounded-lg border border-rose-200 bg-rose-50/60 p-3 dark:border-rose-900/70 dark:bg-rose-950/30 space-y-2">
-            <label className="block text-xs font-medium text-rose-800 dark:text-rose-200">
-              Geçişi onaylamak için aşağıya yeni dönem adını{' '}
-              <span className="font-bold font-mono select-all">{trimmedNext || suggestedLabel}</span> yazın:
-            </label>
-            <input
-              type="text"
-              value={confirmInput}
-              onChange={(e) => setConfirmInput(e.target.value)}
-              disabled={busy}
-              placeholder={trimmedNext || suggestedLabel}
-              className="w-full rounded-lg border border-rose-300 bg-white px-3 py-2 text-sm font-mono text-slate-900 focus:border-rose-500 focus:outline-none dark:border-rose-800 dark:bg-slate-950 dark:text-white"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              Vazgeç
-            </button>
-            <button
-              type="submit"
-              disabled={!matchesConfirm || busy}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
-            >
-              <CalendarArrowUp className="h-3.5 w-3.5" />
-              {busy ? 'Dönem Geçişi Yapılıyor...' : `${trimmedNext || suggestedLabel} Dönemine Geç`}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <DialogActions>
+          <Button variant="outlined" color="inherit" disabled={busy} onClick={onClose}>
+            Vazgeç
+          </Button>
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={!matchesConfirm || busy}
+            startIcon={<EventRepeatOutlinedIcon fontSize="small" />}
+          >
+            {busy ? 'Dönem Geçişi Yapılıyor...' : `${trimmedNext || suggestedLabel} Dönemine Geç`}
+          </Button>
+        </DialogActions>
+      </Box>
+    </Dialog>
   );
 }

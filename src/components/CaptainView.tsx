@@ -1,17 +1,46 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Check,
-  Clock,
-  ExternalLink,
-  MessageSquare,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Send,
-  Trash2,
-  Users,
-  X,
-} from 'lucide-react';
+  Alert,
+  AlertTitle,
+  Badge,
+  Box,
+  Button,
+  Checkbox,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  FormControlLabel,
+  IconButton,
+  Link,
+  Paper,
+  Stack,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { alpha } from '@mui/material/styles';
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import AddIcon from '@mui/icons-material/Add';
+import CheckIcon from '@mui/icons-material/Check';
+import CloseIcon from '@mui/icons-material/Close';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
+import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import ReplayIcon from '@mui/icons-material/Replay';
+import SendIcon from '@mui/icons-material/Send';
 import {
   PREVIEW_SIMULATED_TOAST,
   fetchMyConversations,
@@ -133,7 +162,6 @@ export function CaptainView({
   );
 
   const refreshUnreadCounts = useCallback(async () => {
-    // Kurucu dışındaki Süper Adminler önizleme modunda mesaj kutusuna erişemez
     if (isPreviewMode && !realProfile?.is_founder) {
       setTotalUnreadMessages(0);
       return;
@@ -285,7 +313,6 @@ export function CaptainView({
     }
   }, [hasParentRealtime, changeRequestSignalOverride, selectedTeamId, currentTeam, loadTeamData]);
 
-  // Tek hafif Realtime kanalı: yalnızca üst bileşenden (HybridUserView) sağlanmadıysa açılır
   useEffect(() => {
     if (hasParentRealtime || !selectedTeamId || isPreviewMode) return;
     const channel = supabase
@@ -349,7 +376,6 @@ export function CaptainView({
     );
   }, [currentTeam, draftName, draftContactNote]);
 
-  // Persist captain draft in sessionStorage so tab sleep/backgrounding never loses edits
   useEffect(() => {
     if (!currentTeam || isLocked || isPreviewMode || draftHydratedTeamId !== currentTeam.id) return;
     const key = getDraftStorageKey(currentTeam.id);
@@ -552,311 +578,305 @@ export function CaptainView({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
+    <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
       <Navbar
         teamsForSwitcher={switcherTeams}
         selectedTeamId={selectedTeamId}
-        onSelectTeam={(id) => {
-          setSelectedTeamId(id);
-        }}
+        onSelectTeam={(id) => setSelectedTeamId(id)}
         teamRoleBadges={teamRoleBadges}
         activeRoleOverride="captain"
       />
 
-      <main className="flex-1 w-full mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-5">
-        {/* Kaptan Sekme Çubuğu */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
-          <nav className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab('team')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === 'team'
-                  ? 'bg-slate-900 text-white dark:bg-sky-600'
-                  : 'text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
+      <Box
+        component="main"
+        sx={{ flex: 1, width: '100%', maxWidth: 1280, mx: 'auto', px: { xs: 2, sm: 3 }, py: 3 }}
+      >
+        <Stack spacing={2.5}>
+          <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
+            <Tabs
+              value={activeTab}
+              onChange={(_, val: CaptainTab) => setActiveTab(val)}
+              variant="scrollable"
+              scrollButtons="auto"
             >
-              <Users className="h-4 w-4" />
-              Takım Yönetimi
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('messages')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === 'messages'
-                  ? 'bg-slate-900 text-white dark:bg-sky-600'
-                  : 'text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
-            >
-              <MessageSquare className="h-4 w-4" />
-              Mesajlar
-              {effectiveUnreadMessages > 0 && (
-                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white">
-                  {effectiveUnreadMessages}
-                </span>
-              )}
-            </button>
-          </nav>
-        </div>
+              <Tab
+                value="team"
+                icon={<GroupOutlinedIcon fontSize="small" />}
+                iconPosition="start"
+                label="Takım Yönetimi"
+              />
+              <Tab
+                value="messages"
+                icon={
+                  <Badge badgeContent={effectiveUnreadMessages} color="error" max={99}>
+                    <ForumOutlinedIcon fontSize="small" />
+                  </Badge>
+                }
+                iconPosition="start"
+                label="Mesajlar"
+              />
+            </Tabs>
+          </Box>
 
-        {activeTab === 'messages' ? (
-          <MessagesTab
-            realtimeSignal={effectiveRealtimeSignal}
-            onUnreadChange={effectiveOnUnreadChange}
-          />
-        ) : (
-          <div className="space-y-6">
-            {error && (
-              <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
-                {error}
-              </div>
-            )}
+          {activeTab === 'messages' ? (
+            <MessagesTab
+              realtimeSignal={effectiveRealtimeSignal}
+              onUnreadChange={effectiveOnUnreadChange}
+            />
+          ) : (
+            <Stack spacing={2.5}>
+              {error && <Alert severity="error">{error}</Alert>}
 
-            {isLocked && (
-              <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-sm text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/50 dark:text-amber-200">
-                <Clock className="h-5 w-5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-                <div>
-                  <p className="font-semibold">Önceki talebiniz onay bekliyor</p>
-                  <p className="mt-0.5 text-xs opacity-90">
+              {isLocked && (
+                <Alert severity="warning" variant="outlined" icon={<AccessTimeIcon fontSize="small" />}>
+                  <AlertTitle sx={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                    Önceki talebiniz onay bekliyor
+                  </AlertTitle>
+                  <Typography variant="caption">
                     Gönderilen değişiklik talebi Süper Admin tarafından sonuçlandırılana kadar bu takımda yeni düzenleme
                     yapılamaz.
-                  </p>
-                </div>
-              </div>
-            )}
+                  </Typography>
+                </Alert>
+              )}
 
-            {currentTeam && (
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    {isEditingTeamName && !isLocked ? (
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <input
-                            type="text"
-                            autoFocus
-                            value={inlineTeamName}
-                            onChange={(e) => {
-                              setInlineTeamName(e.target.value);
-                              if (inlineNameError) setInlineNameError(null);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                confirmInlineTeamNameEdit();
-                              } else if (e.key === 'Escape') {
-                                e.preventDefault();
-                                cancelInlineTeamNameEdit();
-                              }
-                            }}
-                            placeholder="Takım adı..."
-                            aria-label="Takım adını düzenle"
-                            className={`rounded-lg border bg-white px-2.5 py-1 text-base font-bold text-slate-900 focus:outline-none focus:ring-1 dark:bg-slate-950 dark:text-white ${
-                              inlineNameError
-                                ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500'
-                                : 'border-sky-400 focus:border-sky-500 focus:ring-sky-500 dark:border-sky-600'
-                            }`}
-                          />
-                          <button
-                            type="button"
-                            onClick={confirmInlineTeamNameEdit}
-                            title="Onayla"
-                            aria-label="Takım adını onayla"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer"
-                          >
-                            <Check className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={cancelInlineTeamNameEdit}
-                            title="Vazgeç"
-                            aria-label="Düzenlemeden vazgeç"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer"
-                          >
-                            <X className="h-4 w-4" />
-                          </button>
-                          <TeamStatusBadge status={currentTeam.status} />
-                        </div>
-                        {inlineNameError && (
-                          <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                            {inlineNameError}
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-                          {draftName || currentTeam.name}
-                        </h1>
-                        {!isLocked && (
-                          <button
-                            type="button"
-                            onClick={startInlineTeamNameEdit}
-                            title="Takım adını düzenle"
-                            aria-label="Takım adını düzenle"
-                            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                        {draftName.trim() !== currentTeam.name.trim() && (
-                          <span
-                            title={`Eski ad: ${currentTeam.name}`}
-                            className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300"
-                          >
-                            Taslak
-                            {!isLocked && (
-                              <button
-                                type="button"
-                                onClick={() => setDraftName(currentTeam.name)}
-                                title={`Eski ada geri dön (${currentTeam.name})`}
-                                className="ml-0.5 rounded hover:text-amber-950 dark:hover:text-white cursor-pointer"
-                              >
-                                <RotateCcw className="h-2.5 w-2.5" />
-                              </button>
+              {currentTeam && (
+                <Paper sx={{ p: 2.5 }}>
+                  <Stack spacing={2}>
+                    <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2 }}>
+                      <Box sx={{ minWidth: 0 }}>
+                        {isEditingTeamName && !isLocked ? (
+                          <Stack spacing={0.5}>
+                            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                              <TextField
+                                autoFocus
+                                size="small"
+                                error={Boolean(inlineNameError)}
+                                value={inlineTeamName}
+                                onChange={(e) => {
+                                  setInlineTeamName(e.target.value);
+                                  if (inlineNameError) setInlineNameError(null);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    confirmInlineTeamNameEdit();
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    cancelInlineTeamNameEdit();
+                                  }
+                                }}
+                                placeholder="Takım adı..."
+                                slotProps={{ htmlInput: { 'aria-label': 'Takım adını düzenle' } }}
+                              />
+                              <Tooltip title="Onayla">
+                                <IconButton
+                                  size="small"
+                                  color="success"
+                                  onClick={confirmInlineTeamNameEdit}
+                                  aria-label="Takım adını onayla"
+                                  sx={{ border: 1, borderColor: 'success.main' }}
+                                >
+                                  <CheckIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                              <Tooltip title="Vazgeç">
+                                <IconButton
+                                  size="small"
+                                  onClick={cancelInlineTeamNameEdit}
+                                  aria-label="Düzenlemeden vazgeç"
+                                  sx={{ border: 1, borderColor: 'divider' }}
+                                >
+                                  <CloseIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                              <TeamStatusBadge status={currentTeam.status} />
+                            </Stack>
+                            {inlineNameError && (
+                              <Typography variant="caption" color="error">
+                                {inlineNameError}
+                              </Typography>
                             )}
-                          </span>
+                          </Stack>
+                        ) : (
+                          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                            <Typography variant="h6">{draftName || currentTeam.name}</Typography>
+                            {!isLocked && (
+                              <Tooltip title="Takım adını düzenle">
+                                <IconButton
+                                  size="small"
+                                  onClick={startInlineTeamNameEdit}
+                                  aria-label="Takım adını düzenle"
+                                >
+                                  <EditOutlinedIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                            {draftName.trim() !== currentTeam.name.trim() && (
+                              <Chip
+                                label="Taslak"
+                                color="warning"
+                                variant="outlined"
+                                size="small"
+                                onDelete={!isLocked ? () => setDraftName(currentTeam.name) : undefined}
+                                deleteIcon={
+                                  <Tooltip title={`Eski ada geri dön (${currentTeam.name})`}>
+                                    <ReplayIcon fontSize="small" />
+                                  </Tooltip>
+                                }
+                              />
+                            )}
+                            <TeamStatusBadge status={currentTeam.status} />
+                          </Stack>
                         )}
-                        <TeamStatusBadge status={currentTeam.status} />
-                      </div>
-                    )}
-                    {currentTeam.category && (
-                      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{currentTeam.category}</p>
-                    )}
-                  </div>
+                        {currentTeam.category && (
+                          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                            {currentTeam.category}
+                          </Typography>
+                        )}
+                      </Box>
+
+                      {!isLocked && (
+                        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                          {totalDraftChanges > 0 && (
+                            <Button
+                              variant="outlined"
+                              color="inherit"
+                              size="small"
+                              startIcon={<ReplayIcon fontSize="small" />}
+                              onClick={() => resetDraftFromTeam(currentTeam, true)}
+                              sx={{ borderColor: 'divider' }}
+                            >
+                              Taslağı Sıfırla
+                            </Button>
+                          )}
+                          <Button
+                            variant="contained"
+                            size="small"
+                            disabled={totalDraftChanges === 0 || submitting || !draftName.trim()}
+                            startIcon={<SendIcon fontSize="small" />}
+                            onClick={() => {
+                              setSubmitConfirmChecked(false);
+                              setSubmitModalOpen(true);
+                            }}
+                          >
+                            {`Kaydet ve Onaya Gönder${totalDraftChanges > 0 ? ` (${totalDraftChanges})` : ''}`}
+                          </Button>
+                        </Stack>
+                      )}
+                    </Stack>
+
+                    <Divider />
+
+                    <TextField
+                      label="İletişim / Durum Notu (Taslak)"
+                      fullWidth
+                      disabled={isLocked}
+                      value={draftContactNote}
+                      onChange={(e) => setDraftContactNote(e.target.value)}
+                      placeholder="Takım irtibat veya durum notu..."
+                    />
+                  </Stack>
+                </Paper>
+              )}
+
+              <TableContainer component={Paper}>
+                <Stack
+                  direction="row"
+                  sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, px: 2.5, py: 1.75, borderBottom: 1, borderColor: 'divider' }}
+                >
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <GroupOutlinedIcon fontSize="small" color="action" />
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                      Üye Listesi ({members.length - draftDeletes.size + draftCreates.length})
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      • İSG alanları yalnızca okunabilir
+                    </Typography>
+                  </Stack>
 
                   {!isLocked && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {totalDraftChanges > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => resetDraftFromTeam(currentTeam, true)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          Taslağı Sıfırla
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={totalDraftChanges === 0 || submitting || !draftName.trim()}
-                        onClick={() => {
-                          setSubmitConfirmChecked(false);
-                          setSubmitModalOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
-                      >
-                        <Send className="h-3.5 w-3.5" />
-                        {`Kaydet ve Onaya Gönder${totalDraftChanges > 0 ? ` (${totalDraftChanges})` : ''}`}
-                      </button>
-                    </div>
+                    <Button
+                      variant="outlined"
+                      size="small"
+                      startIcon={<AddIcon fontSize="small" />}
+                      onClick={() => setModalMode({ type: 'create' })}
+                    >
+                      Üye Ekle (Taslak)
+                    </Button>
                   )}
-                </div>
+                </Stack>
 
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    İletişim / Durum Notu (Taslak)
-                  </label>
-                  <input
-                    type="text"
-                    disabled={isLocked}
-                    value={draftContactNote}
-                    onChange={(e) => setDraftContactNote(e.target.value)}
-                    placeholder="Takım irtibat veya durum notu..."
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-                <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-slate-500" />
-                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Üye Listesi ({members.length - draftDeletes.size + draftCreates.length})
-                  </h2>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
-                    • İSG alanları yalnızca okunabilir
-                  </span>
-                </div>
-
-                {!isLocked && (
-                  <button
-                    type="button"
-                    onClick={() => setModalMode({ type: 'create' })}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Üye Ekle (Taslak)
-                  </button>
-                )}
-              </div>
-
-              {loading ? (
-                <div className="p-8 text-center text-sm text-slate-500">Yükleniyor...</div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
-                      <tr>
-                        <th className="px-4 py-3">Ad-Soyad</th>
-                        <th className="px-4 py-3">Görev</th>
-                        <th className="px-4 py-3">Telefon</th>
-                        <th className="px-4 py-3">E-posta</th>
-                        <th className="px-4 py-3">Öğrenci No / Bölüm</th>
-                        <th className="px-4 py-3">İSG (Salt Okunur)</th>
-                        {!isLocked && <th className="px-4 py-3 text-right">İşlem</th>}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {loading ? (
+                  <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 5 }}>
+                    Yükleniyor...
+                  </Typography>
+                ) : (
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Ad-Soyad</TableCell>
+                        <TableCell>Görev</TableCell>
+                        <TableCell>Telefon</TableCell>
+                        <TableCell>E-posta</TableCell>
+                        <TableCell>Öğrenci No / Bölüm</TableCell>
+                        <TableCell>İSG (Salt Okunur)</TableCell>
+                        {!isLocked && <TableCell align="right">İşlem</TableCell>}
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
                       {draftCreates.map((c) => (
-                        <tr key={c.tempId} className="bg-emerald-50/50 dark:bg-emerald-950/20">
-                          <td className="px-4 py-3 font-medium text-slate-900 dark:text-white whitespace-nowrap">
-                            {c.full_name}
-                            <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300">
-                              + Eklenecek
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 whitespace-nowrap">
+                        <TableRow
+                          key={c.tempId}
+                          sx={{ bgcolor: (theme) => alpha(theme.palette.success.main, 0.08) }}
+                        >
+                          <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                              <span>{c.full_name}</span>
+                              <Chip label="+ Eklenecek" color="success" size="small" variant="outlined" sx={{ height: 20 }} />
+                            </Stack>
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
                             <RoleBadge role={c.role} />
-                          </td>
-                          <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                            {c.phone || '—'}
-                          </td>
-                          <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                            <Typography variant="caption">{c.phone || '—'}</Typography>
+                          </TableCell>
+                          <TableCell>
                             <MemberEmailCell email={c.email} secondaryEmail={c.secondary_email} />
-                          </td>
-                          <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
-                            <div>{c.student_no || '—'}</div>
-                            <div className="text-slate-400">{c.department || ''}</div>
-                          </td>
-                          <td className="px-4 py-3 whitespace-nowrap">
+                          </TableCell>
+                          <TableCell>
+                            <Typography variant="caption" sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
+                              {c.student_no || '—'}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {c.department || ''}
+                            </Typography>
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
                             <IsgBadge status={false} />
-                          </td>
+                          </TableCell>
                           {!isLocked && (
-                            <td className="px-4 py-3 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
+                            <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                              <Tooltip title="Düzenle">
+                                <IconButton
+                                  size="small"
                                   onClick={() => setModalMode({ type: 'edit-created', draft: c })}
-                                  className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
-                                  title="Düzenle"
                                 >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
+                                  <EditOutlinedIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                              <Tooltip title="Taslak Eklemeden Vazgeç">
+                                <IconButton
+                                  size="small"
+                                  color="error"
                                   onClick={() => setDeleteTarget({ kind: 'draft', draft: c })}
-                                  className="rounded p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
-                                  title="Taslak Eklemeden Vazgeç"
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </td>
+                                  <DeleteOutlineIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            </TableCell>
                           )}
-                        </tr>
+                        </TableRow>
                       ))}
 
                       {members.map((m) => {
@@ -865,62 +885,84 @@ export function CaptainView({
                         const display = updated ?? m;
 
                         return (
-                          <tr
+                          <TableRow
                             key={m.id}
-                            className={
-                              isDeleted
-                                ? 'bg-rose-50/50 opacity-60 line-through dark:bg-rose-950/20'
+                            hover={!isDeleted}
+                            sx={{
+                              ...(isDeleted
+                                ? {
+                                    bgcolor: (theme) => alpha(theme.palette.error.main, 0.07),
+                                    opacity: 0.65,
+                                    textDecoration: 'line-through',
+                                  }
                                 : updated
-                                  ? 'bg-amber-50/50 dark:bg-amber-950/20'
-                                  : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
-                            }
+                                  ? { bgcolor: (theme) => alpha(theme.palette.warning.main, 0.08) }
+                                  : {}),
+                            }}
                           >
-                            <td className="px-4 py-3 font-medium text-slate-900 dark:text-white whitespace-nowrap">
-                              {display.full_name}
-                              {isDeleted && (
-                                <span className="ml-2 inline-block no-underline rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-900/60 dark:text-rose-300">
-                                  - Silinecek
-                                </span>
-                              )}
-                              {!isDeleted && updated && (
-                                <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-900/60 dark:text-amber-300">
-                                  Düzenlendi
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3 whitespace-nowrap">
+                            <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                                <span>{display.full_name}</span>
+                                {isDeleted && (
+                                  <Chip
+                                    label="- Silinecek"
+                                    color="error"
+                                    size="small"
+                                    variant="outlined"
+                                    sx={{ height: 20, textDecoration: 'none' }}
+                                  />
+                                )}
+                                {!isDeleted && updated && (
+                                  <Chip
+                                    label="Düzenlendi"
+                                    color="warning"
+                                    size="small"
+                                    variant="outlined"
+                                    sx={{ height: 20 }}
+                                  />
+                                )}
+                              </Stack>
+                            </TableCell>
+                            <TableCell sx={{ whiteSpace: 'nowrap' }}>
                               <RoleBadge role={display.role} />
-                            </td>
-                            <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                              {display.phone || '—'}
-                            </td>
-                            <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                            </TableCell>
+                            <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                              <Typography variant="caption">{display.phone || '—'}</Typography>
+                            </TableCell>
+                            <TableCell>
                               <MemberEmailCell email={display.email} secondaryEmail={display.secondary_email} />
-                            </td>
-                            <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
-                              <div>{display.student_no || '—'}</div>
-                              <div className="text-slate-400">{display.department || ''}</div>
-                            </td>
-                            <td className="px-4 py-3 whitespace-nowrap">
-                              <div className="flex items-center gap-2">
+                            </TableCell>
+                            <TableCell>
+                              <Typography variant="caption" sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
+                                {display.student_no || '—'}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                {display.department || ''}
+                              </Typography>
+                            </TableCell>
+                            <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                                 <IsgBadge status={m.isg_status} />
                                 {m.isg_form_link && (
-                                  <a
+                                  <Link
                                     href={m.isg_form_link}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex items-center gap-1 text-xs text-sky-600 hover:underline dark:text-sky-400"
+                                    underline="hover"
+                                    variant="caption"
+                                    sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}
                                   >
-                                    Form <ExternalLink className="h-3 w-3" />
-                                  </a>
+                                    Form <OpenInNewIcon sx={{ fontSize: 13 }} />
+                                  </Link>
                                 )}
-                              </div>
-                            </td>
+                              </Stack>
+                            </TableCell>
                             {!isLocked && (
-                              <td className="px-4 py-3 text-right whitespace-nowrap">
+                              <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                                 {isDeleted ? (
-                                  <button
-                                    type="button"
+                                  <Button
+                                    size="small"
+                                    variant="text"
                                     onClick={() =>
                                       setDraftDeletes((prev) => {
                                         const next = new Set(prev);
@@ -928,151 +970,164 @@ export function CaptainView({
                                         return next;
                                       })
                                     }
-                                    className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400 cursor-pointer"
                                   >
                                     Geri Al
-                                  </button>
+                                  </Button>
                                 ) : (
-                                  <div className="inline-flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => setModalMode({ type: 'edit-existing', member: m })}
-                                      className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
-                                      title="Düzenle"
-                                    >
-                                      <Pencil className="h-3.5 w-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setDeleteTarget({ kind: 'existing', member: m })}
-                                      className="rounded p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
-                                      title="Üyeyi Çıkar (Taslak)"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
-                                  </div>
+                                  <>
+                                    <Tooltip title="Düzenle">
+                                      <IconButton
+                                        size="small"
+                                        onClick={() => setModalMode({ type: 'edit-existing', member: m })}
+                                      >
+                                        <EditOutlinedIcon fontSize="small" />
+                                      </IconButton>
+                                    </Tooltip>
+                                    <Tooltip title="Üyeyi Çıkar (Taslak)">
+                                      <IconButton
+                                        size="small"
+                                        color="error"
+                                        onClick={() => setDeleteTarget({ kind: 'existing', member: m })}
+                                      >
+                                        <DeleteOutlineIcon fontSize="small" />
+                                      </IconButton>
+                                    </Tooltip>
+                                  </>
                                 )}
-                              </td>
+                              </TableCell>
                             )}
-                          </tr>
+                          </TableRow>
                         );
                       })}
 
                       {members.length === 0 && draftCreates.length === 0 && (
-                        <tr>
-                          <td colSpan={7} className="px-4 py-8 text-center text-sm text-slate-500">
-                            Henüz üye kaydı yok.
-                          </td>
-                        </tr>
+                        <TableRow>
+                          <TableCell colSpan={7} align="center" sx={{ py: 5 }}>
+                            <Typography variant="body2" color="text.secondary">
+                              Henüz üye kaydı yok.
+                            </Typography>
+                          </TableCell>
+                        </TableRow>
                       )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </main>
+                    </TableBody>
+                  </Table>
+                )}
+              </TableContainer>
+            </Stack>
+          )}
+        </Stack>
+      </Box>
 
       <AdminContactFooter />
 
       {/* Onaya Gönderme + Opsiyonel Açıklama Notu Modalı */}
-      {submitModalOpen && currentTeam && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]">
-          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Send className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                  Değişiklikleri Onaya Gönder
-                </h2>
-              </div>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => setSubmitModalOpen(false)}
-                className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <Dialog
+        open={Boolean(submitModalOpen && currentTeam)}
+        onClose={() => {
+          if (!submitting) setSubmitModalOpen(false);
+        }}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <SendIcon color="primary" fontSize="small" />
+            <span>Değişiklikleri Onaya Gönder</span>
+          </Stack>
+          <IconButton
+            size="small"
+            disabled={submitting}
+            onClick={() => setSubmitModalOpen(false)}
+            aria-label="Kapat"
+          >
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
 
-            <div className="p-5 space-y-4">
-              <p className="text-sm text-slate-600 dark:text-slate-300">
-                <span className="font-semibold text-slate-900 dark:text-white">{currentTeam.name}</span> takımı
-                için hazırlanan <span className="font-semibold">{totalDraftChanges} değişiklik</span> Süper Admin
-                onayına gönderilecektir. Talep sonuçlanana kadar bu takımda yeni düzenleme yapılamaz.
-              </p>
+        <DialogContent sx={{ pt: 2.5 }}>
+          <Stack spacing={2}>
+            <Typography variant="body2" color="text.secondary">
+              <Box component="strong" sx={{ color: 'text.primary' }}>
+                {currentTeam?.name}
+              </Box>{' '}
+              takımı için hazırlanan <strong>{totalDraftChanges} değişiklik</strong> Süper Admin onayına
+              gönderilecektir. Talep sonuçlanana kadar bu takımda yeni düzenleme yapılamaz.
+            </Typography>
 
-              {draftSummaryLines.length > 0 && (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/60">
-                  <div className="text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1.5">
-                    Değişiklik Özeti
-                  </div>
-                  <ul className="max-h-32 overflow-y-auto space-y-1 text-xs text-slate-700 dark:text-slate-300">
-                    {draftSummaryLines.map((line, idx) => (
-                      <li key={idx} className="truncate">
-                        • {line}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Süper Admin&apos;e not ekle (isteğe bağlı)
-                </label>
-                <textarea
-                  rows={3}
-                  maxLength={500}
-                  value={submissionNote}
-                  onChange={(e) => setSubmissionNote(e.target.value)}
-                  placeholder="Değişiklik sebebi veya belirtmek istediğiniz bir sorun..."
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                />
-                <div className="mt-1 text-right text-[11px] text-slate-400">
-                  {submissionNote.length}/500
-                </div>
-              </div>
-
-              <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={submitConfirmChecked}
-                  onChange={(e) => setSubmitConfirmChecked(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-                />
-                <span>
-                  Yukarıdaki değişiklik özetini kontrol ettim ve Süper Admin onayına göndermek istiyorum.
-                </span>
-              </label>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => setSubmitModalOpen(false)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+            {draftSummaryLines.length > 0 && (
+              <Paper sx={{ p: 1.5, bgcolor: 'background.default' }}>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ fontWeight: 700, display: 'block', mb: 0.75, textTransform: 'uppercase' }}
                 >
-                  Vazgeç
-                </button>
-                <button
-                  type="button"
-                  disabled={submitting || !submitConfirmChecked}
-                  onClick={() => void handleSubmitForApproval()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  {submitting ? 'Gönderiliyor...' : 'Onaya Gönder'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+                  Değişiklik Özeti
+                </Typography>
+                <Stack spacing={0.4} sx={{ maxHeight: 130, overflowY: 'auto' }}>
+                  {draftSummaryLines.map((line, idx) => (
+                    <Typography key={idx} variant="caption" noWrap>
+                      • {line}
+                    </Typography>
+                  ))}
+                </Stack>
+              </Paper>
+            )}
 
-      {/* Çift Adımlı Silme Doğrulama Modalı (Kaptan Taslak Üye Çıkarma) */}
+            <TextField
+              label="Süper Admin'e not ekle (isteğe bağlı)"
+              multiline
+              rows={3}
+              fullWidth
+              value={submissionNote}
+              onChange={(e) => setSubmissionNote(e.target.value)}
+              placeholder="Değişiklik sebebi veya belirtmek istediğiniz bir sorun..."
+              helperText={`${submissionNote.length}/500`}
+              slotProps={{
+                htmlInput: { maxLength: 500 },
+                formHelperText: { sx: { textAlign: 'right' } },
+              }}
+            />
+
+            <Paper sx={{ px: 1.5, py: 0.75, bgcolor: 'background.default' }}>
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    size="small"
+                    checked={submitConfirmChecked}
+                    onChange={(e) => setSubmitConfirmChecked(e.target.checked)}
+                  />
+                }
+                label={
+                  <Typography variant="caption">
+                    Yukarıdaki değişiklik özetini kontrol ettim ve Süper Admin onayına göndermek istiyorum.
+                  </Typography>
+                }
+                sx={{ m: 0 }}
+              />
+            </Paper>
+          </Stack>
+        </DialogContent>
+
+        <DialogActions>
+          <Button
+            variant="outlined"
+            color="inherit"
+            disabled={submitting}
+            onClick={() => setSubmitModalOpen(false)}
+          >
+            Vazgeç
+          </Button>
+          <Button
+            variant="contained"
+            disabled={submitting || !submitConfirmChecked}
+            startIcon={<SendIcon fontSize="small" />}
+            onClick={() => void handleSubmitForApproval()}
+          >
+            {submitting ? 'Gönderiliyor...' : 'Onaya Gönder'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       {deleteTarget?.kind === 'existing' && (
         <ConfirmDeleteModal
           title="Üyeyi Takımdan Çıkar (Taslak)"
@@ -1159,6 +1214,6 @@ export function CaptainView({
           }}
         />
       )}
-    </div>
+    </Box>
   );
 }

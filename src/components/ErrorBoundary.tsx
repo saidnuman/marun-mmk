@@ -1,5 +1,17 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, RefreshCw, Send } from 'lucide-react';
+import {
+  Alert,
+  AlertTitle,
+  Box,
+  Button,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import SendIcon from '@mui/icons-material/Send';
 import { submitErrorFeedbackReport } from '../lib/api';
 
 interface ErrorBoundaryState {
@@ -86,72 +98,93 @@ export class ErrorBoundary extends React.Component<
     }
 
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4 dark:bg-slate-950">
-        <div className="w-full max-w-lg rounded-2xl border border-rose-200 bg-white p-6 shadow-xl dark:border-rose-900/70 dark:bg-slate-900 space-y-4">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-600 dark:bg-rose-950/70 dark:text-rose-400">
-              <AlertTriangle className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-base font-bold text-slate-900 dark:text-white">
-                Beklenmeyen Bir Hata Oluştu
-              </h1>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+      <Box
+        sx={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          bgcolor: 'background.default',
+          p: 2.5,
+        }}
+      >
+        <Paper sx={{ width: '100%', maxWidth: 540, p: 3 }}>
+          <Stack spacing={2.5}>
+            <Alert severity="error" variant="outlined">
+              <AlertTitle sx={{ fontWeight: 700 }}>Beklenmeyen Bir Hata Oluştu</AlertTitle>
+              <Typography variant="body2" sx={{ mb: 1.5 }}>
                 Uygulama ekranı yüklenirken beklenmeyen bir sorunla karşılaşıldı. Sayfayı yenileyebilir veya
                 hatayı doğrudan Kurucu Admine iletebilirsiniz.
-              </p>
-            </div>
-          </div>
+              </Typography>
+              <Box
+                component="pre"
+                sx={{
+                  m: 0,
+                  p: 1.5,
+                  maxHeight: 140,
+                  overflowY: 'auto',
+                  whiteSpace: 'pre-wrap',
+                  fontFamily: 'monospace',
+                  fontSize: '0.75rem',
+                  borderRadius: 1,
+                  border: 1,
+                  borderColor: 'divider',
+                  bgcolor: 'background.default',
+                }}
+              >
+                {this.state.errorMessage}
+              </Box>
+              <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', mt: 1.5 }} useFlexGap>
+                <Button
+                  size="small"
+                  variant="contained"
+                  color="warning"
+                  disabled={this.state.reporting || this.state.reported}
+                  startIcon={
+                    this.state.reported ? (
+                      <CheckCircleOutlineIcon fontSize="small" />
+                    ) : (
+                      <SendIcon fontSize="small" />
+                    )
+                  }
+                  onClick={() => void this.handleReport()}
+                >
+                  {this.state.reported
+                    ? 'Kurucu Admine İletildi ✓'
+                    : this.state.reporting
+                      ? 'İletiliyor...'
+                      : 'Hatayı Kurucu Admine İlet'}
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<RefreshIcon fontSize="small" />}
+                  onClick={() => window.location.reload()}
+                >
+                  Sayfayı Yenile
+                </Button>
+              </Stack>
+            </Alert>
 
-          <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] text-rose-800 dark:border-slate-800 dark:bg-slate-950 dark:text-rose-300">
-            {this.state.errorMessage}
-          </pre>
+            {!this.state.reported && (
+              <TextField
+                multiline
+                rows={2}
+                fullWidth
+                slotProps={{ htmlInput: { maxLength: 500 } }}
+                value={this.state.extraNote}
+                onChange={(e) => this.setState({ extraNote: e.target.value })}
+                label="İsteğe bağlı ek not"
+                placeholder="Hatadan hemen önce ne yapıyordunuz?"
+              />
+            )}
 
-          {!this.state.reported && (
-            <textarea
-              rows={2}
-              maxLength={500}
-              value={this.state.extraNote}
-              onChange={(e) => this.setState({ extraNote: e.target.value })}
-              placeholder="İsteğe bağlı: Hatadan hemen önce ne yapıyordunuz?"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-            />
-          )}
-
-          {this.state.reportError && (
-            <p className="text-xs text-rose-600 dark:text-rose-400">{this.state.reportError}</p>
-          )}
-
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              disabled={this.state.reporting || this.state.reported}
-              onClick={() => void this.handleReport()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-60 cursor-pointer"
-            >
-              {this.state.reported ? (
-                <>
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Kurucu Admine İletildi ✓
-                </>
-              ) : (
-                <>
-                  <Send className="h-3.5 w-3.5" />
-                  {this.state.reporting ? 'İletiliyor...' : 'Hatayı Kurucu Admine İlet'}
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Sayfayı Yenile
-            </button>
-          </div>
-        </div>
-      </div>
+            {this.state.reportError && (
+              <Alert severity="warning">{this.state.reportError}</Alert>
+            )}
+          </Stack>
+        </Paper>
+      </Box>
     );
   }
 }

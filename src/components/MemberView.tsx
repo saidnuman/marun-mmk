@@ -1,5 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ExternalLink, Lock, MessageSquare, Users } from 'lucide-react';
+import {
+  Alert,
+  Badge,
+  Box,
+  Chip,
+  Link,
+  Paper,
+  Stack,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
+  Typography,
+} from '@mui/material';
+import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
+import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { fetchMyConversations, fetchTeamMembersSafe, fetchTeams } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
@@ -70,7 +91,6 @@ export function MemberView({
     }
   }, [hasParentRealtime, refreshUnreadCount]);
 
-  // Tek hafif Realtime kanalı (yalnızca üst bileşenden sağlanmadıysa açılır)
   useEffect(() => {
     if (hasParentRealtime || isPreviewMode) return;
     const channel = supabase
@@ -207,7 +227,7 @@ export function MemberView({
   const currentTeam = teams.find((t) => t.id === selectedTeamId);
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
+    <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
       <Navbar
         teamsForSwitcher={teams}
         selectedTeamId={selectedTeamId}
@@ -216,180 +236,203 @@ export function MemberView({
         activeRoleOverride="member"
       />
 
-      <main className="flex-1 w-full mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-5">
-        {/* Üye Sekme Çubuğu */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
-          <nav className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab('team')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === 'team'
-                  ? 'bg-slate-900 text-white dark:bg-sky-600'
-                  : 'text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
+      <Box
+        component="main"
+        sx={{ flex: 1, width: '100%', maxWidth: 1280, mx: 'auto', px: { xs: 2, sm: 3 }, py: 3 }}
+      >
+        <Stack spacing={2.5}>
+          <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
+            <Tabs
+              value={activeTab}
+              onChange={(_, val: MemberTab) => setActiveTab(val)}
+              variant="scrollable"
+              scrollButtons="auto"
             >
-              <Users className="h-4 w-4" />
-              Takım Bilgileri
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('messages')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === 'messages'
-                  ? 'bg-slate-900 text-white dark:bg-sky-600'
-                  : 'text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
-            >
-              <MessageSquare className="h-4 w-4" />
-              Mesajlar
-              {effectiveUnreadMessages > 0 && (
-                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white">
-                  {effectiveUnreadMessages}
-                </span>
-              )}
-            </button>
-          </nav>
-        </div>
+              <Tab
+                value="team"
+                icon={<GroupOutlinedIcon fontSize="small" />}
+                iconPosition="start"
+                label="Takım Bilgileri"
+              />
+              <Tab
+                value="messages"
+                icon={
+                  <Badge badgeContent={effectiveUnreadMessages} color="error" max={99}>
+                    <ForumOutlinedIcon fontSize="small" />
+                  </Badge>
+                }
+                iconPosition="start"
+                label="Mesajlar"
+              />
+            </Tabs>
+          </Box>
 
-        {activeTab === 'messages' ? (
-          <MessagesTab
-            realtimeSignal={effectiveRealtimeSignal}
-            onUnreadChange={effectiveOnUnreadChange}
-          />
-        ) : (
-        <div className="space-y-6">
-        {error && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
-            {error}
-          </div>
-        )}
-
-        {currentTeam && (
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2.5">
-                  <h1 className="text-xl font-bold text-slate-900 dark:text-white">{currentTeam.name}</h1>
-                  <TeamStatusBadge status={currentTeam.status} />
-                </div>
-                {currentTeam.category && (
-                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{currentTeam.category}</p>
-                )}
-              </div>
-              <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                <Lock className="h-3.5 w-3.5" />
-                Salt Okunur Görünüm
-              </div>
-            </div>
-
-            {currentTeam.contact_note && (
-              <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
-                <span className="font-semibold">Takım Notu:</span> {currentTeam.contact_note}
-              </p>
-            )}
-          </div>
-        )}
-
-        <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-slate-500" />
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Takım Üyeleri ({members.length})
-              </h2>
-            </div>
-            <span className="text-xs text-slate-500 dark:text-slate-400">
-              Kişisel gizlilik gereği yalnızca kendi detaylı bilgilerinizi görebilirsiniz.
-            </span>
-          </div>
-
-          {loading ? (
-            <div className="p-8 text-center text-sm text-slate-500">Yükleniyor...</div>
-          ) : members.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-500">Üye kaydı bulunamadı.</div>
+          {activeTab === 'messages' ? (
+            <MessagesTab
+              realtimeSignal={effectiveRealtimeSignal}
+              onUnreadChange={effectiveOnUnreadChange}
+            />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
-                  <tr>
-                    <th className="px-4 py-3">Ad-Soyad</th>
-                    <th className="px-4 py-3">Görev</th>
-                    <th className="px-4 py-3">E-posta</th>
-                    <th className="px-4 py-3">Telefon</th>
-                    <th className="px-4 py-3">Öğrenci No</th>
-                    <th className="px-4 py-3">Bölüm</th>
-                    <th className="px-4 py-3">İSG</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {members.map((m) => (
-                    <tr
-                      key={m.id}
-                      className={
-                        m.is_self
-                          ? 'bg-sky-50/50 dark:bg-sky-950/20'
-                          : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
-                      }
-                    >
-                      <td className="px-4 py-3 font-medium text-slate-900 dark:text-white whitespace-nowrap">
-                        {m.full_name}
-                        {m.is_self && (
-                          <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-900/60 dark:text-sky-300">
-                            Siz
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <RoleBadge role={m.role} />
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
-                        {m.is_self ? (
-                          <MemberEmailCell email={m.email} secondaryEmail={m.secondary_email} />
-                        ) : (
-                          <span className="text-xs text-slate-400">Gizli</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {m.is_self ? (m.phone || '—') : <span className="text-xs text-slate-400">Gizli</span>}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {m.is_self ? (m.student_no || '—') : <span className="text-xs text-slate-400">Gizli</span>}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {m.is_self ? (m.department || '—') : <span className="text-xs text-slate-400">Gizli</span>}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        {m.is_self ? (
-                          <div className="flex items-center gap-2">
-                            <IsgBadge status={m.isg_status} />
-                            {m.isg_form_link && (
-                              <a
-                                href={m.isg_form_link}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-xs text-sky-600 hover:underline dark:text-sky-400"
-                              >
-                                Form <ExternalLink className="h-3 w-3" />
-                              </a>
+            <Stack spacing={2.5}>
+              {error && <Alert severity="error">{error}</Alert>}
+
+              {currentTeam && (
+                <Paper sx={{ p: 2.5 }}>
+                  <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2 }}>
+                    <Box>
+                      <Stack direction="row" spacing={1.25} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                        <Typography variant="h6">{currentTeam.name}</Typography>
+                        <TeamStatusBadge status={currentTeam.status} />
+                      </Stack>
+                      {currentTeam.category && (
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                          {currentTeam.category}
+                        </Typography>
+                      )}
+                    </Box>
+                    <Chip
+                      icon={<LockOutlinedIcon sx={{ fontSize: 14 }} />}
+                      label="Salt Okunur Görünüm"
+                      variant="outlined"
+                    />
+                  </Stack>
+
+                  {currentTeam.contact_note && (
+                    <Box sx={{ mt: 2, px: 1.75, py: 1, bgcolor: 'background.default', borderRadius: 1 }}>
+                      <Typography variant="caption" color="text.secondary">
+                        <strong>Takım Notu:</strong> {currentTeam.contact_note}
+                      </Typography>
+                    </Box>
+                  )}
+                </Paper>
+              )}
+
+              <TableContainer component={Paper}>
+                <Stack
+                  direction="row"
+                  sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, px: 2.5, py: 1.75, borderBottom: 1, borderColor: 'divider' }}
+                >
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                    <GroupOutlinedIcon fontSize="small" color="action" />
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                      Takım Üyeleri ({members.length})
+                    </Typography>
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary">
+                    Kişisel gizlilik gereği yalnızca kendi detaylı bilgilerinizi görebilirsiniz.
+                  </Typography>
+                </Stack>
+
+                {loading ? (
+                  <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 5 }}>
+                    Yükleniyor...
+                  </Typography>
+                ) : members.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 5 }}>
+                    Üye kaydı bulunamadı.
+                  </Typography>
+                ) : (
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Ad-Soyad</TableCell>
+                        <TableCell>Görev</TableCell>
+                        <TableCell>E-posta</TableCell>
+                        <TableCell>Telefon</TableCell>
+                        <TableCell>Öğrenci No</TableCell>
+                        <TableCell>Bölüm</TableCell>
+                        <TableCell>İSG</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {members.map((m) => (
+                        <TableRow
+                          key={m.id}
+                          hover
+                          selected={Boolean(m.is_self)}
+                        >
+                          <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                              <span>{m.full_name}</span>
+                              {m.is_self && (
+                                <Chip label="Siz" color="primary" size="small" variant="outlined" sx={{ height: 20 }} />
+                              )}
+                            </Stack>
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            <RoleBadge role={m.role} />
+                          </TableCell>
+                          <TableCell>
+                            {m.is_self ? (
+                              <MemberEmailCell email={m.email} secondaryEmail={m.secondary_email} />
+                            ) : (
+                              <Typography variant="caption" color="text.disabled">
+                                Gizli
+                              </Typography>
                             )}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-400">Gizli</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                            {m.is_self ? (
+                              <Typography variant="caption">{m.phone || '—'}</Typography>
+                            ) : (
+                              <Typography variant="caption" color="text.disabled">
+                                Gizli
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                            {m.is_self ? (
+                              <Typography variant="caption">{m.student_no || '—'}</Typography>
+                            ) : (
+                              <Typography variant="caption" color="text.disabled">
+                                Gizli
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            {m.is_self ? (
+                              <Typography variant="caption">{m.department || '—'}</Typography>
+                            ) : (
+                              <Typography variant="caption" color="text.disabled">
+                                Gizli
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            {m.is_self ? (
+                              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                                <IsgBadge status={m.isg_status} />
+                                {m.isg_form_link && (
+                                  <Link
+                                    href={m.isg_form_link}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    underline="hover"
+                                    variant="caption"
+                                    sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}
+                                  >
+                                    Form <OpenInNewIcon sx={{ fontSize: 13 }} />
+                                  </Link>
+                                )}
+                              </Stack>
+                            ) : (
+                              <Typography variant="caption" color="text.disabled">
+                                Gizli
+                              </Typography>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </TableContainer>
+            </Stack>
           )}
-        </div>
-        </div>
-        )}
-      </main>
+        </Stack>
+      </Box>
 
       <AdminContactFooter />
-    </div>
+    </Box>
   );
 }

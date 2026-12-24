@@ -1,14 +1,33 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Clock,
-  Crown,
-  History,
-  Shield,
-  ShieldCheck,
-  ShieldOff,
-  Trash2,
-  UserPlus,
-} from 'lucide-react';
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Chip,
+  FormControlLabel,
+  List,
+  ListItem,
+  Paper,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
+import HistoryIcon from '@mui/icons-material/History';
+import PersonAddOutlinedIcon from '@mui/icons-material/PersonAddOutlined';
+import RemoveModeratorOutlinedIcon from '@mui/icons-material/RemoveModeratorOutlined';
+import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
+import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
+import WorkspacePremiumOutlinedIcon from '@mui/icons-material/WorkspacePremiumOutlined';
 import {
   PREVIEW_SIMULATED_TOAST,
   adminAddSuperAdmin,
@@ -27,35 +46,17 @@ interface AdminManagementTabProps {
   onRefresh: () => Promise<void>;
 }
 
-const EVENT_TYPE_LABELS: Record<string, { label: string; cls: string }> = {
-  admin_added: {
-    label: 'Admin Eklendi',
-    cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300',
-  },
-  admin_removed: {
-    label: 'Admin Silindi',
-    cls: 'bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-300',
-  },
-  full_admin_granted: {
-    label: 'Tam Yetki Verildi',
-    cls: 'bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-300',
-  },
-  full_admin_revoked: {
-    label: 'Tam Yetki Alındı',
-    cls: 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300',
-  },
-  request_created: {
-    label: 'Talep Oluşturuldu',
-    cls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  },
-  request_approved: {
-    label: 'Talep Onaylandı',
-    cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300',
-  },
-  request_rejected: {
-    label: 'Talep Reddedildi',
-    cls: 'bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-300',
-  },
+const EVENT_TYPE_LABELS: Record<
+  string,
+  { label: string; color: 'success' | 'error' | 'info' | 'warning' | 'default' }
+> = {
+  admin_added: { label: 'Admin Eklendi', color: 'success' },
+  admin_removed: { label: 'Admin Silindi', color: 'error' },
+  full_admin_granted: { label: 'Tam Yetki Verildi', color: 'info' },
+  full_admin_revoked: { label: 'Tam Yetki Alındı', color: 'warning' },
+  request_created: { label: 'Talep Oluşturuldu', color: 'default' },
+  request_approved: { label: 'Talep Onaylandı', color: 'success' },
+  request_rejected: { label: 'Talep Reddedildi', color: 'error' },
 };
 
 export function AdminManagementTab({
@@ -201,102 +202,101 @@ export function AdminManagementTab({
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">Admin Yönetimi</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+    <Stack spacing={3} sx={{ maxWidth: 920 }}>
+      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2 }}>
+        <Box>
+          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+            Admin Yönetimi
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
             Kurucu Süper Admin kota dışıdır ve korunur. Kurucu hariç en fazla 2 Tam Yetkili ve 3 Standart Süper Admin
             tanımlanabilir.
-          </p>
-        </div>
+          </Typography>
+        </Box>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-            Standart Admin: {standardAdminCount}/3
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 font-semibold text-sky-800 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300">
-            Tam Yetkili: {fullAdminCount}/2
-          </span>
-        </div>
-      </div>
+        <Stack direction="row" spacing={1}>
+          <Chip label={`Standart Admin: ${standardAdminCount}/3`} variant="outlined" />
+          <Chip label={`Tam Yetkili: ${fullAdminCount}/2`} color="primary" variant="outlined" />
+        </Stack>
+      </Stack>
 
       {/* Yeni Süper Admin Ekleme / Talep Formu */}
-      <form
-        onSubmit={handleAdd}
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-3"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-            <UserPlus className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-            {isFullAdmin ? 'Yeni Süper Admin Ekle' : 'Yeni Süper Admin Ekleme Talebi'}
-          </h3>
-          {!isFullAdmin && (
-            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">
-              Onay gerektirir
-            </span>
-          )}
-        </div>
+      <Paper component="form" onSubmit={handleAdd} sx={{ p: 2.5 }}>
+        <Stack spacing={2}>
+          <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <PersonAddOutlinedIcon color="primary" fontSize="small" />
+              <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                {isFullAdmin ? 'Yeni Süper Admin Ekle' : 'Yeni Süper Admin Ekleme Talebi'}
+              </Typography>
+            </Stack>
+            {!isFullAdmin && (
+              <Chip label="Onay gerektirir" color="warning" variant="outlined" size="small" />
+            )}
+          </Stack>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <input
-            type="text"
-            required
-            placeholder="Ad-Soyad"
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-          />
-          <input
-            type="email"
-            required
-            placeholder="ornek@gmail.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-          />
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
-          >
-            {saving
-              ? 'İşleniyor...'
-              : isFullAdmin
-                ? 'Süper Admin Ekle'
-                : 'Onay Talebi Gönder'}
-          </button>
-        </div>
-
-        {isFounder && (
-          <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={grantFullOnAdd}
-              disabled={fullAdminCount >= 2}
-              onChange={(e) => setGrantFullOnAdd(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+            <TextField
+              required
+              fullWidth
+              placeholder="Ad-Soyad"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
             />
-            <span>
-              Doğrudan <strong>Tam Yetkili</strong> olarak ekle (Dışa Aktar, Drive Güncelle ve Standart Admin
-              yönetimi)
-              {fullAdminCount >= 2 && ' — Kota dolu (2/2)'}
-            </span>
-          </label>
-        )}
-      </form>
+            <TextField
+              type="email"
+              required
+              fullWidth
+              placeholder="ornek@gmail.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={saving}
+              sx={{ minWidth: { sm: 180 }, whiteSpace: 'nowrap' }}
+            >
+              {saving
+                ? 'İşleniyor...'
+                : isFullAdmin
+                  ? 'Süper Admin Ekle'
+                  : 'Onay Talebi Gönder'}
+            </Button>
+          </Stack>
+
+          {isFounder && (
+            <FormControlLabel
+              control={
+                <Checkbox
+                  size="small"
+                  checked={grantFullOnAdd}
+                  disabled={fullAdminCount >= 2}
+                  onChange={(e) => setGrantFullOnAdd(e.target.checked)}
+                />
+              }
+              label={
+                <Typography variant="caption" color="text.secondary">
+                  Doğrudan <strong>Tam Yetkili</strong> olarak ekle (Dışa Aktar, Drive Güncelle ve Standart Admin
+                  yönetimi)
+                  {fullAdminCount >= 2 && ' — Kota dolu (2/2)'}
+                </Typography>
+              }
+            />
+          )}
+        </Stack>
+      </Paper>
 
       {/* Kullanıcının Bekleyen Kendi Admin Talepleri */}
       {myPendingRequests.length > 0 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-800/70 dark:bg-amber-950/30 space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
-            <Clock className="h-3.5 w-3.5" />
+        <Alert severity="warning" variant="outlined" icon={<AccessTimeIcon fontSize="small" />}>
+          <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', mb: 0.75 }}>
             Onay Bekleyen Talepleriniz ({myPendingRequests.length})
-          </div>
-          <ul className="space-y-1.5 text-xs text-amber-800 dark:text-amber-300">
+          </Typography>
+          <Stack spacing={0.5}>
             {myPendingRequests.map((req) => (
-              <li key={req.id} className="flex flex-wrap items-center justify-between gap-2">
-                <span>
+              <Stack key={req.id} direction="row" sx={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                <Typography variant="caption">
                   <strong>{req.target_full_name}</strong> ({req.target_email}) —{' '}
                   {req.action_type === 'add_admin'
                     ? 'Süper Admin Ekleme'
@@ -305,23 +305,25 @@ export function AdminManagementTab({
                       : req.action_type === 'grant_full_admin'
                         ? 'Tam Yetki Verme (Kurucu Onayı)'
                         : 'Tam Yetki Alma (Kurucu Onayı)'}
-                </span>
-                <span className="text-[11px] opacity-80">
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                   {new Date(req.created_at).toLocaleString('tr-TR')}
-                </span>
-              </li>
+                </Typography>
+              </Stack>
             ))}
-          </ul>
-        </div>
+          </Stack>
+        </Alert>
       )}
 
       {/* Aktif Süper Adminler Listesi */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
-        <div className="border-b border-slate-200 px-5 py-3 dark:border-slate-800 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
-          Aktif Süper Adminler ({admins.length}/6)
-        </div>
-        <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-          {admins.map((admin) => {
+      <Paper sx={{ overflow: 'hidden' }}>
+        <Box sx={{ px: 2.5, py: 1.5, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.default' }}>
+          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, textTransform: 'uppercase' }}>
+            Aktif Süper Adminler ({admins.length}/6)
+          </Typography>
+        </Box>
+        <List disablePadding>
+          {admins.map((admin, idx) => {
             const isSelf = admin.email.toLowerCase() === (profile?.email ?? '').toLowerCase();
             const isFounderRow =
               admin.is_founder || admin.email.toLowerCase() === 'saidnumancaliskan1@gmail.com';
@@ -330,52 +332,51 @@ export function AdminManagementTab({
             const removeNeedsApproval = willRemovalRequireApproval(admin);
 
             return (
-              <li
+              <ListItem
                 key={admin.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
+                divider={idx < admins.length - 1}
+                sx={{
+                  px: 2.5,
+                  py: 1.75,
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'space-between',
+                  gap: 1.5,
+                }}
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
                   {isFounderRow ? (
-                    <Crown className="h-5 w-5 text-amber-500 shrink-0" />
+                    <WorkspacePremiumOutlinedIcon color="warning" />
                   ) : admin.can_manage_admins ? (
-                    <ShieldCheck className="h-5 w-5 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <VerifiedUserOutlinedIcon color="primary" />
                   ) : (
-                    <Shield className="h-5 w-5 text-slate-400 shrink-0" />
+                    <ShieldOutlinedIcon color="action" />
                   )}
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                  <Box sx={{ minWidth: 0 }}>
+                    <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                      <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>
                         {admin.full_name}
-                      </span>
+                      </Typography>
                       {isFounderRow ? (
-                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-900/60 dark:text-amber-300">
-                          Kurucu Süper Admin
-                        </span>
+                        <Chip label="Kurucu Süper Admin" color="warning" variant="outlined" sx={{ height: 20, fontSize: '0.68rem' }} />
                       ) : admin.can_manage_admins ? (
-                        <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 dark:bg-sky-900/60 dark:text-sky-300">
-                          Tam Yetkili
-                        </span>
+                        <Chip label="Tam Yetkili" color="primary" variant="outlined" sx={{ height: 20, fontSize: '0.68rem' }} />
                       ) : (
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                          Standart
-                        </span>
+                        <Chip label="Standart" variant="outlined" sx={{ height: 20, fontSize: '0.68rem' }} />
                       )}
                       {isSelf && (
-                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300">
-                          Siz
-                        </span>
+                        <Chip label="Siz" color="success" variant="outlined" sx={{ height: 20, fontSize: '0.68rem' }} />
                       )}
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{admin.email}</p>
-                  </div>
-                </div>
+                    </Stack>
+                    <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+                      {admin.email}
+                    </Typography>
+                  </Box>
+                </Stack>
 
-                <div className="flex items-center gap-2">
+                <Stack direction="row" spacing={1}>
                   {canShowFullToggle && (
-                    <button
-                      type="button"
-                      disabled={togglingId === admin.id}
-                      onClick={() => void handleToggleFullAdmin(admin)}
+                    <Tooltip
                       title={
                         isFounder
                           ? admin.can_manage_admins
@@ -383,83 +384,100 @@ export function AdminManagementTab({
                             : 'İzin istemeden işlem yapabilir (Tam Yetkili) yap'
                           : 'Bu işlem Kurucu Süper Admin onayına gönderilir'
                       }
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer ${
-                        admin.can_manage_admins
-                          ? 'border-amber-200 text-amber-800 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300 dark:hover:bg-amber-950/50'
-                          : 'border-sky-200 text-sky-700 hover:bg-sky-50 dark:border-sky-800 dark:text-sky-300 dark:hover:bg-sky-950/50'
-                      }`}
                     >
-                      {admin.can_manage_admins ? (
-                        <>
-                          <ShieldOff className="h-3.5 w-3.5" />
-                          {isFounder ? 'Yetkiyi Düşür' : 'Yetki Düşürme Talebi'}
-                        </>
-                      ) : (
-                        <>
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                          {isFounder ? 'Tam Yetkili Yap' : 'Tam Yetki Talebi'}
-                        </>
-                      )}
-                    </button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color={admin.can_manage_admins ? 'warning' : 'primary'}
+                        disabled={togglingId === admin.id}
+                        startIcon={
+                          admin.can_manage_admins ? (
+                            <RemoveModeratorOutlinedIcon fontSize="small" />
+                          ) : (
+                            <VerifiedUserOutlinedIcon fontSize="small" />
+                          )
+                        }
+                        onClick={() => void handleToggleFullAdmin(admin)}
+                      >
+                        {admin.can_manage_admins
+                          ? isFounder
+                            ? 'Yetkiyi Düşür'
+                            : 'Yetki Düşürme Talebi'
+                          : isFounder
+                            ? 'Tam Yetkili Yap'
+                            : 'Tam Yetki Talebi'}
+                      </Button>
+                    </Tooltip>
                   )}
 
                   {canShowRemove && (
-                    <button
-                      type="button"
-                      onClick={() => requestRemove(admin)}
+                    <Tooltip
                       title={
                         removeNeedsApproval
                           ? 'Silme talebi oluştur (yetkili onayına gider)'
                           : 'Süper Admin yetkisini kaldır'
                       }
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/50 cursor-pointer"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      {removeNeedsApproval ? 'Silme Talebi' : 'Kaldır'}
-                    </button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="error"
+                        startIcon={<DeleteOutlineIcon fontSize="small" />}
+                        onClick={() => requestRemove(admin)}
+                      >
+                        {removeNeedsApproval ? 'Silme Talebi' : 'Kaldır'}
+                      </Button>
+                    </Tooltip>
                   )}
-                </div>
-              </li>
+                </Stack>
+              </ListItem>
             );
           })}
-        </ul>
-      </div>
+        </List>
+      </Paper>
 
       {/* Değiştirilemez İşlem Geçmişi (Audit Log) */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3 dark:border-slate-800">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
-            <History className="h-4 w-4 text-slate-400" />
-            İşlem Geçmişi (Salt Okunur Log — {auditLogs.length})
-          </div>
-          <span className="text-[11px] text-slate-400">Silinemez / Değiştirilemez</span>
-        </div>
+      <TableContainer component={Paper} sx={{ maxHeight: 380 }}>
+        <Stack
+          direction="row"
+          sx={{ justifyContent: 'space-between', alignItems: 'center', px: 2.5, py: 1.5, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.default' }}
+        >
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <HistoryIcon fontSize="small" color="action" />
+            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, textTransform: 'uppercase' }}>
+              İşlem Geçmişi (Salt Okunur Log — {auditLogs.length})
+            </Typography>
+          </Stack>
+          <Typography variant="caption" color="text.disabled">
+            Silinemez / Değiştirilemez
+          </Typography>
+        </Stack>
 
         {auditLogs.length === 0 ? (
-          <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+          <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', display: 'block', py: 4 }}>
             Henüz kaydedilmiş admin işlem geçmişi bulunmuyor.
-          </div>
+          </Typography>
         ) : (
-          <div className="overflow-x-auto max-h-80 overflow-y-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-                <tr>
-                  <th className="px-4 py-2.5">Tarih</th>
-                  <th className="px-4 py-2.5">Olay</th>
-                  <th className="px-4 py-2.5">İşlemi Yapan</th>
-                  <th className="px-4 py-2.5">Hedef Kişi</th>
-                  <th className="px-4 py-2.5">Detay</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {auditLogs.map((log) => {
-                  const meta = EVENT_TYPE_LABELS[log.event_type] ?? {
-                    label: log.event_type,
-                    cls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-                  };
-                  return (
-                    <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                      <td className="px-4 py-2.5 whitespace-nowrap text-slate-500 dark:text-slate-400">
+          <Table size="small" stickyHeader>
+            <TableHead>
+              <TableRow>
+                <TableCell>Tarih</TableCell>
+                <TableCell>Olay</TableCell>
+                <TableCell>İşlemi Yapan</TableCell>
+                <TableCell>Hedef Kişi</TableCell>
+                <TableCell>Detay</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {auditLogs.map((log) => {
+                const meta = EVENT_TYPE_LABELS[log.event_type] ?? {
+                  label: log.event_type,
+                  color: 'default' as const,
+                };
+                return (
+                  <TableRow key={log.id} hover>
+                    <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                      <Typography variant="caption" color="text.secondary">
                         {new Date(log.created_at).toLocaleString('tr-TR', {
                           day: '2-digit',
                           month: '2-digit',
@@ -467,39 +485,53 @@ export function AdminManagementTab({
                           hour: '2-digit',
                           minute: '2-digit',
                         })}
-                      </td>
-                      <td className="px-4 py-2.5 whitespace-nowrap">
-                        <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold ${meta.cls}`}>
-                          {meta.label}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <div className="font-medium text-slate-800 dark:text-slate-200">{log.actor_name}</div>
-                        <div className="text-[11px] text-slate-400">{log.actor_email}</div>
-                      </td>
-                      <td className="px-4 py-2.5">
-                        {log.target_name || log.target_email ? (
-                          <>
-                            <div className="font-medium text-slate-800 dark:text-slate-200">
-                              {log.target_name || '—'}
-                            </div>
-                            <div className="text-[11px] text-slate-400">{log.target_email || ''}</div>
-                          </>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 text-slate-600 dark:text-slate-300">
+                      </Typography>
+                    </TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      <Chip
+                        label={meta.label}
+                        color={meta.color}
+                        variant="outlined"
+                        size="small"
+                        sx={{ height: 20, fontSize: '0.68rem' }}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="caption" sx={{ fontWeight: 600, display: 'block' }}>
+                        {log.actor_name}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {log.actor_email}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      {log.target_name || log.target_email ? (
+                        <>
+                          <Typography variant="caption" sx={{ fontWeight: 600, display: 'block' }}>
+                            {log.target_name || '—'}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {log.target_email || ''}
+                          </Typography>
+                        </>
+                      ) : (
+                        <Typography variant="caption" color="text.disabled">
+                          —
+                        </Typography>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="caption" color="text.secondary">
                         {log.details || '—'}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
         )}
-      </div>
+      </TableContainer>
 
       {deletingAdmin && (
         <ConfirmDeleteModal
@@ -525,6 +557,6 @@ export function AdminManagementTab({
           onConfirm={() => confirmRemove(deletingAdmin)}
         />
       )}
-    </div>
+    </Stack>
   );
 }

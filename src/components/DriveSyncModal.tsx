@@ -1,18 +1,37 @@
 import { useMemo, useState } from 'react';
 import {
-  AlertCircle,
-  AlertTriangle,
-  CheckCircle2,
-  CloudUpload,
-  ExternalLink,
-  Folder,
-  KeyRound,
-  Link2,
-  RefreshCw,
-  Send,
-  Sparkles,
-  X,
-} from 'lucide-react';
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  InputAdornment,
+  LinearProgress,
+  Link,
+  List,
+  ListItem,
+  ListItemIcon,
+  ListItemText,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
+import CloseIcon from '@mui/icons-material/Close';
+import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlined';
+import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
+import LinkIcon from '@mui/icons-material/Link';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import SendIcon from '@mui/icons-material/Send';
+import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined';
 import { saveAppSetting } from '../lib/api';
 import {
   DriveApiError,
@@ -54,7 +73,6 @@ export function DriveSyncModal({
   const { profile } = useAuth();
   const { showToast } = useToast();
 
-  // Kurucu dışındaki herkes "Hatayı Kurucu Admine İlet" butonunu görebilir
   const canReportToFounder =
     !profile?.is_founder &&
     (profile?.email ?? '').toLowerCase() !== 'saidnumancaliskan1@gmail.com';
@@ -83,6 +101,8 @@ export function DriveSyncModal({
   const successFileCount = fileLogs.length - failedFileLogs.length;
 
   const hasAnyError = Boolean(error) || failedFileLogs.length > 0;
+  const expectedFiles = teams.length + 2;
+  const progressValue = expectedFiles > 0 ? Math.min(100, Math.round((fileLogs.length / expectedFiles) * 100)) : 0;
 
   const errorReportPayload = useMemo<FounderErrorReportPayload>(() => {
     return {
@@ -202,263 +222,287 @@ export function DriveSyncModal({
   const renderStatusBadge = (action: DriveSyncLogItem['action']) => {
     switch (action) {
       case 'updated':
-        return (
-          <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
-            Güncellendi
-          </span>
-        );
+        return <Chip label="Güncellendi" color="success" variant="outlined" sx={{ height: 20, fontSize: '0.68rem' }} />;
       case 'relinked':
-        return (
-          <span className="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-950/70 dark:text-sky-300">
-            Yeniden bağlandı
-          </span>
-        );
+        return <Chip label="Yeniden bağlandı" color="info" variant="outlined" sx={{ height: 20, fontSize: '0.68rem' }} />;
       case 'recreated':
-        return (
-          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
-            Yeniden oluşturuldu
-          </span>
-        );
+        return <Chip label="Yeniden oluşturuldu" color="warning" variant="outlined" sx={{ height: 20, fontSize: '0.68rem' }} />;
       case 'error':
-        return (
-          <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
-            Hata
-          </span>
-        );
+        return <Chip label="Hata" color="error" variant="outlined" sx={{ height: 20, fontSize: '0.68rem' }} />;
     }
   };
 
   const renderStatusIcon = (action: DriveSyncLogItem['action']) => {
     switch (action) {
       case 'updated':
-        return <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />;
+        return <CheckCircleOutlineIcon fontSize="small" color="success" />;
       case 'relinked':
-        return <Link2 className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400 mt-0.5" />;
+        return <LinkIcon fontSize="small" color="info" />;
       case 'recreated':
-        return <Sparkles className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />;
+        return <AutoAwesomeOutlinedIcon fontSize="small" color="warning" />;
       case 'error':
-        return <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />;
+        return <ErrorOutlineIcon fontSize="small" color="error" />;
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]">
-      <div className="w-full max-w-xl rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900 max-h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <CloudUpload className="h-5 w-5 text-sky-600 dark:text-sky-400" />
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+    <>
+      <Dialog
+        open
+        onClose={() => {
+          if (!syncing) onClose();
+        }}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
+            <CloudUploadOutlinedIcon color="primary" />
+            <Box>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
                 Google Drive Güncelle (.xlsx)
-              </h2>
+              </Typography>
               {activeTerm && (
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Aktif Dönem Alt Klasörü: <span className="font-semibold">{activeTerm.label}</span>
-                </p>
+                <Typography variant="caption" color="text.secondary">
+                  Aktif Dönem Alt Klasörü: <strong>{activeTerm.label}</strong>
+                </Typography>
               )}
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={syncing}
-            onClick={onClose}
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-slate-800"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+            </Box>
+          </Stack>
+          <IconButton size="small" disabled={syncing} onClick={onClose} aria-label="Kapat">
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
 
-        <div className="overflow-y-auto p-5 space-y-4">
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300 space-y-1">
-            <p>
-              • Uygulama, yalnızca burada tanımlanan MMK ana klasörü ve onun altındaki dönem/takım klasörleri
-              içinde okuma ve güncelleme yapar; Drive'ınızdaki diğer dosya ve klasörlere dokunmaz.
-            </p>
-            <p>
-              • Dönem klasörü (<code className="font-semibold">{activeTerm?.label ?? 'YYYY-YYYY'}/</code>) içinde:{' '}
-              <code className="font-semibold">
-                MMK_TAKIMLAR_{activeTerm ? getTermShortCode(activeTerm.label) : '26_27'}_&lt;ek&gt;.xlsx
-              </code>{' '}
-              ve çok sayfalı{' '}
-              <code className="font-semibold">eski_uyeler_tumdonem_&lt;ek&gt;.xlsx</code> oluşturulur/güncellenir.
-            </p>
-            <p>
-              • Takım dosyaları{' '}
-              <code className="font-semibold">{activeTerm?.label ?? 'YYYY-YYYY'}/Takimlar/</code> alt klasöründe
-              güncellenir. Silinen veya çöpe atılan klasör/dosyalar otomatik onarılır.
-            </p>
-          </div>
+        {syncing && (
+          <LinearProgress
+            variant={fileLogs.length > 0 ? 'determinate' : 'indeterminate'}
+            value={progressValue}
+          />
+        )}
 
-          {activeTerm?.drive_folder_id && (
-            <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
-              <span>
-                <strong>{activeTerm.label}</strong> dönem alt klasörü bağlı.
-              </span>
-              <a
-                href={`https://drive.google.com/drive/folders/${activeTerm.drive_folder_id}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-semibold underline"
+        <DialogContent sx={{ pt: 2.5 }}>
+          <Stack spacing={2}>
+            <Paper sx={{ p: 1.75, bgcolor: 'background.default' }}>
+              <Stack spacing={0.75}>
+                <Typography variant="caption" color="text.secondary">
+                  • Uygulama, yalnızca burada tanımlanan MMK ana klasörü ve onun altındaki dönem/takım klasörleri
+                  içinde okuma ve güncelleme yapar; Drive'ınızdaki diğer dosya ve klasörlere dokunmaz.
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  • Dönem klasörü (<strong>{activeTerm?.label ?? 'YYYY-YYYY'}/</strong>) içinde:{' '}
+                  <strong>
+                    MMK_TAKIMLAR_{activeTerm ? getTermShortCode(activeTerm.label) : '26_27'}_&lt;ek&gt;.xlsx
+                  </strong>{' '}
+                  ve çok sayfalı <strong>eski_uyeler_tumdonem_&lt;ek&gt;.xlsx</strong> oluşturulur/güncellenir.
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  • Takım dosyaları <strong>{activeTerm?.label ?? 'YYYY-YYYY'}/Takimlar/</strong> alt klasöründe
+                  güncellenir. Silinen veya çöpe atılan klasör/dosyalar otomatik onarılır.
+                </Typography>
+              </Stack>
+            </Paper>
+
+            {activeTerm?.drive_folder_id && (
+              <Alert
+                severity="success"
+                variant="outlined"
+                action={
+                  <Link
+                    href={`https://drive.google.com/drive/folders/${activeTerm.drive_folder_id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    underline="hover"
+                    sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, fontSize: '0.75rem', fontWeight: 600 }}
+                  >
+                    Klasörü Aç <OpenInNewIcon sx={{ fontSize: 14 }} />
+                  </Link>
+                }
               >
-                Klasörü Aç <ExternalLink className="h-3 w-3" />
-              </a>
-            </div>
-          )}
+                <Typography variant="caption">
+                  <strong>{activeTerm.label}</strong> dönem alt klasörü bağlı.
+                </Typography>
+              </Alert>
+            )}
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              Ana Google Drive Klasör Linki veya ID (Opsiyonel)
-            </label>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Folder className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                <input
-                  type="text"
+            <Box>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+                <TextField
+                  label="Ana Google Drive Klasör Linki veya ID (Opsiyonel)"
+                  fullWidth
                   value={folderInput}
                   onChange={(e) => setFolderInput(e.target.value)}
                   disabled={syncing}
                   placeholder="Tam Drive klasör URL'si veya klasör ID yapıştırın"
-                  className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                  slotProps={{
+                    input: {
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <FolderOutlinedIcon fontSize="small" color="action" />
+                        </InputAdornment>
+                      ),
+                    },
+                  }}
                 />
-              </div>
-              <button
-                type="button"
-                disabled={savingFolder || syncing}
-                onClick={() => void handleSaveFolder()}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                {savingFolder ? '...' : 'Kaydet'}
-              </button>
-            </div>
-            {folderInput.trim() && folderInput.trim() !== normalizedFolderId && (
-              <p className="mt-1 text-[11px] text-sky-600 dark:text-sky-400">
-                Ayıklanan saf klasör ID: <code className="font-mono font-semibold">{normalizedFolderId}</code>
-              </p>
-            )}
-          </div>
-
-          {error && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300 space-y-2">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>{error}</span>
-              </div>
-              {needsReauth && (
-                <button
-                  type="button"
-                  disabled={syncing}
-                  onClick={() => void runSync({ forceReauth: true })}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50 cursor-pointer"
+                <Button
+                  variant="outlined"
+                  color="inherit"
+                  disabled={savingFolder || syncing}
+                  onClick={() => void handleSaveFolder()}
+                  sx={{ height: 40, px: 2, borderColor: 'divider' }}
                 >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  Google Drive Yeniden Yetkilendir
-                </button>
+                  {savingFolder ? '...' : 'Kaydet'}
+                </Button>
+              </Stack>
+              {folderInput.trim() && folderInput.trim() !== normalizedFolderId && (
+                <Typography variant="caption" color="primary" sx={{ display: 'block', mt: 0.5 }}>
+                  Ayıklanan saf klasör ID:{' '}
+                  <Box component="code" sx={{ fontFamily: 'monospace', fontWeight: 700 }}>
+                    {normalizedFolderId}
+                  </Box>
+                </Typography>
               )}
-            </div>
-          )}
+            </Box>
 
-          {logs.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">
-                  {fileLogs.length > 0
-                    ? `${successFileCount}/${fileLogs.length} dosya başarılı` +
-                      (recreatedCount > 0 || relinkedCount > 0
-                        ? ` (${[
-                            recreatedCount > 0 ? `${recreatedCount} yeniden oluşturuldu` : null,
-                            relinkedCount > 0 ? `${relinkedCount} yeniden bağlandı` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(', ')})`
-                        : '') +
-                      (failedFileLogs.length > 0 ? `, ${failedFileLogs.length} hatalı` : '')
-                    : `İlerleme Özeti (${logs.length} işlem)`}
-                </span>
+            {error && (
+              <Alert severity="error" variant="outlined">
+                <Stack spacing={1}>
+                  <Typography variant="caption">{error}</Typography>
+                  {needsReauth && (
+                    <Box>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        color="error"
+                        disabled={syncing}
+                        startIcon={<VpnKeyOutlinedIcon fontSize="small" />}
+                        onClick={() => void runSync({ forceReauth: true })}
+                      >
+                        Google Drive Yeniden Yetkilendir
+                      </Button>
+                    </Box>
+                  )}
+                </Stack>
+              </Alert>
+            )}
 
-                {!syncing && failedFileLogs.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleRetryFailed}
-                    className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-900/60 cursor-pointer"
+            {logs.length > 0 && (
+              <Stack spacing={1}>
+                <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                  <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                    {fileLogs.length > 0
+                      ? `${successFileCount}/${fileLogs.length} dosya başarılı` +
+                        (recreatedCount > 0 || relinkedCount > 0
+                          ? ` (${[
+                              recreatedCount > 0 ? `${recreatedCount} yeniden oluşturuldu` : null,
+                              relinkedCount > 0 ? `${relinkedCount} yeniden bağlandı` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(', ')})`
+                          : '') +
+                        (failedFileLogs.length > 0 ? `, ${failedFileLogs.length} hatalı` : '')
+                      : `İlerleme Özeti (${logs.length} işlem)`}
+                  </Typography>
+
+                  {!syncing && failedFileLogs.length > 0 && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="warning"
+                      startIcon={<RefreshIcon fontSize="small" />}
+                      onClick={handleRetryFailed}
+                    >
+                      Hatalı Dosyaları Tekrar Dene ({failedFileLogs.length})
+                    </Button>
+                  )}
+                </Stack>
+
+                <Paper sx={{ maxHeight: 230, overflowY: 'auto' }}>
+                  <List dense disablePadding>
+                    {logs.map((l, idx) => (
+                      <ListItem key={`${l.taskKey}-${idx}`} divider={idx < logs.length - 1} alignItems="flex-start">
+                        <ListItemIcon sx={{ minWidth: 30, mt: 0.5 }}>
+                          {renderStatusIcon(l.action)}
+                        </ListItemIcon>
+                        <ListItemText
+                          primary={
+                            <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                              <Typography variant="caption" noWrap sx={{ fontWeight: 600 }}>
+                                {l.label}
+                              </Typography>
+                              {renderStatusBadge(l.action)}
+                            </Stack>
+                          }
+                          secondary={
+                            <Box component="span">
+                              <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+                                {l.fileName}
+                              </Typography>
+                              {l.message && (
+                                <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.25 }}>
+                                  {l.message}
+                                </Typography>
+                              )}
+                            </Box>
+                          }
+                        />
+                      </ListItem>
+                    ))}
+                  </List>
+                </Paper>
+              </Stack>
+            )}
+
+            {!syncing && hasAnyError && canReportToFounder && (
+              <Alert
+                severity="error"
+                variant="outlined"
+                action={
+                  <Button
+                    size="small"
+                    variant="contained"
+                    color="warning"
+                    disabled={reportedToFounder}
+                    startIcon={<SendIcon fontSize="small" />}
+                    onClick={() => setReportModalOpen(true)}
+                    sx={{ whiteSpace: 'nowrap' }}
                   >
-                    <RefreshCw className="h-3 w-3" />
-                    Hatalı Dosyaları Tekrar Dene ({failedFileLogs.length})
-                  </button>
-                )}
-              </div>
-
-              <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-200 dark:border-slate-800 dark:divide-slate-800">
-                {logs.map((l, idx) => (
-                  <div key={`${l.taskKey}-${idx}`} className="flex items-start gap-2 px-3 py-2 text-xs">
-                    {renderStatusIcon(l.action)}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-slate-900 dark:text-white truncate">{l.label}</span>
-                        {renderStatusBadge(l.action)}
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{l.fileName}</p>
-                      {l.message && (
-                        <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-0.5 leading-snug">
-                          {l.message}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Yalnızca Tam Yetkili Süper Adminler için (Kurucu hariç) Hatayı Kurucu Admine İlet */}
-          {!syncing && hasAnyError && canReportToFounder && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                <span>Çözülemeyen bir hata mı var? Hata özetini Kurucu Admine iletebilirsiniz.</span>
-              </div>
-              <button
-                type="button"
-                disabled={reportedToFounder}
-                onClick={() => setReportModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-60 disabled:cursor-default cursor-pointer"
+                    {reportedToFounder ? 'Kurucu Admine İletildi ✓' : 'Hatayı Kurucu Admine İlet'}
+                  </Button>
+                }
               >
-                <Send className="h-3.5 w-3.5" />
-                {reportedToFounder ? 'Kurucu Admine İletildi ✓' : 'Hatayı Kurucu Admine İlet'}
-              </button>
-            </div>
-          )}
-        </div>
+                <Typography variant="caption">
+                  Çözülemeyen bir hata mı var? Hata özetini Kurucu Admine iletebilirsiniz.
+                </Typography>
+              </Alert>
+            )}
+          </Stack>
+        </DialogContent>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 px-5 py-3.5 dark:border-slate-800">
-          <button
-            type="button"
-            disabled={syncing}
-            onClick={onClose}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
-          >
+        <DialogActions>
+          <Button variant="outlined" color="inherit" disabled={syncing} onClick={onClose}>
             Kapat
-          </button>
+          </Button>
           {!syncing && failedFileLogs.length > 0 && (
-            <button
-              type="button"
+            <Button
+              variant="outlined"
+              color="warning"
+              startIcon={<RefreshIcon fontSize="small" />}
               onClick={handleRetryFailed}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 cursor-pointer"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
               Hatalı Dosyaları Tekrar Dene
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
+          <Button
+            variant="contained"
             disabled={syncing || !activeTerm}
+            startIcon={<CloudUploadOutlinedIcon fontSize="small" />}
             onClick={() => void runSync()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
           >
-            <CloudUpload className="h-4 w-4" />
-            {syncing ? 'Drive Güncelleniyor...' : `Drive'ı Güncelle (${teams.length + 2} Dosya)`}
-          </button>
-        </div>
-      </div>
+            {syncing ? 'Drive Güncelleniyor...' : `Drive'ı Güncelle (${expectedFiles} Dosya)`}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {reportModalOpen && (
         <ReportErrorToFounderModal
@@ -467,6 +511,6 @@ export function DriveSyncModal({
           onSent={() => setReportedToFounder(true)}
         />
       )}
-    </div>
+    </>
   );
 }

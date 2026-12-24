@@ -1,5 +1,29 @@
 import { useMemo, useState } from 'react';
-import { Eye, LogOut, Search, Shield, ShieldCheck, User, X } from 'lucide-react';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  IconButton,
+  InputAdornment,
+  List,
+  ListItemButton,
+  ListItemText,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
+import LogoutIcon from '@mui/icons-material/Logout';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutlined';
+import SearchIcon from '@mui/icons-material/Search';
+import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
+import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { useAuth, type PreviewTarget } from '../contexts/AuthContext';
 import { getMemberEmailList } from '../lib/emailUtils';
 import type { Member, SuperAdmin, Team } from '../types/database';
@@ -33,7 +57,6 @@ function buildPreviewTargets(
     adminByEmail.set(admin.email.trim().toLowerCase(), admin);
   }
 
-  // Group all member rows by any matching normalized email (primary OR secondary); otherwise by member.id
   const groups = new Map<string, Member[]>();
   const emailToGroupKey = new Map<string, string>();
 
@@ -61,7 +84,6 @@ function buildPreviewTargets(
   const targets: PreviewTarget[] = [];
   const consumedAdminEmails = new Set<string>();
 
-  // 1) Process all member groups (and merge SuperAdmin hat if present -> UNION)
   for (const [key, rows] of groups.entries()) {
     const allEmailsSet = new Set<string>();
     for (const r of rows) {
@@ -179,7 +201,6 @@ function buildPreviewTargets(
     });
   }
 
-  // 2) Add remaining SuperAdmins who are not in any team
   if (includeSuperAdmins) {
     for (const admin of superAdmins) {
       const normEmail = admin.email.trim().toLowerCase();
@@ -263,7 +284,6 @@ export function PreviewPickerModal({
     });
   }, [targets, query, roleFilter]);
 
-  // Security guard: never render for non-super-admins
   if (realProfile?.role !== 'super_admin') return null;
 
   const handleSelect = (target: PreviewTarget) => {
@@ -271,145 +291,145 @@ export function PreviewPickerModal({
     onClose();
   };
 
+  const filterChips = [
+    { id: 'all' as const, label: `Tümü (${targets.length})` },
+    ...(isFounder
+      ? [
+          {
+            id: 'super_admin' as const,
+            label: `Süper Adminler (${targets.filter((t) => t.effectiveRole === 'super_admin').length})`,
+          },
+        ]
+      : []),
+    {
+      id: 'captain' as const,
+      label: `Kaptanlar (${targets.filter((t) => t.effectiveRole === 'captain').length})`,
+    },
+    {
+      id: 'member' as const,
+      label: `Üyeler (${targets.filter((t) => t.effectiveRole === 'member').length})`,
+    },
+  ];
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 overflow-hidden flex flex-col max-h-[82vh]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-950/70 dark:text-sky-400">
-              <Eye className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Gözüyle Gör (Önizleme)</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Gerçek oturumunuz kapanmadan bir üyenin arayüzünü birebir test edin.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Kapat"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
+          <VisibilityOutlinedIcon color="primary" fontSize="small" />
+          <Box>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
+              Gözüyle Gör (Önizleme)
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              Gerçek oturumunuz kapanmadan bir üyenin arayüzünü birebir test edin.
+            </Typography>
+          </Box>
+        </Stack>
+        <IconButton size="small" onClick={onClose} aria-label="Kapat">
+          <CloseIcon fontSize="small" />
+        </IconButton>
+      </DialogTitle>
 
-        <div className="border-b border-slate-200 p-4 space-y-3 dark:border-slate-800">
-          <div className="relative">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Ad-soyad, takım, görev veya e-posta ara..."
-              className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: 'all' as const, label: `Tümü (${targets.length})` },
-                ...(isFounder
-                  ? [
-                      {
-                        id: 'super_admin' as const,
-                        label: `Süper Adminler (${targets.filter((t) => t.effectiveRole === 'super_admin').length})`,
-                      },
-                    ]
-                  : []),
-                {
-                  id: 'captain' as const,
-                  label: `Kaptanlar (${targets.filter((t) => t.effectiveRole === 'captain').length})`,
-                },
-                {
-                  id: 'member' as const,
-                  label: `Üyeler (${targets.filter((t) => t.effectiveRole === 'member').length})`,
-                },
-              ]
-            ).map((f) => (
-              <button
+      <DialogContent sx={{ p: 0 }}>
+        <Stack spacing={1.5} sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }}>
+          <TextField
+            autoFocus
+            fullWidth
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Ad-soyad, takım, görev veya e-posta ara..."
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" color="action" />
+                  </InputAdornment>
+                ),
+              },
+            }}
+          />
+          <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
+            {filterChips.map((f) => (
+              <Chip
                 key={f.id}
-                type="button"
+                label={f.label}
+                clickable
+                color={roleFilter === f.id ? 'primary' : 'default'}
+                variant={roleFilter === f.id ? 'filled' : 'outlined'}
                 onClick={() => setRoleFilter(f.id)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                  roleFilter === f.id
-                    ? 'bg-slate-900 text-white dark:bg-sky-600'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                }`}
-              >
-                {f.label}
-              </button>
+              />
             ))}
-          </div>
-        </div>
+          </Stack>
+        </Stack>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
+        <Box sx={{ maxHeight: 380, overflowY: 'auto' }}>
           {filteredTargets.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+            <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 5 }}>
               Aramanızla eşleşen kayıtlı üye bulunamadı.
-            </div>
+            </Typography>
           ) : (
-            filteredTargets.map((target) => (
-              <button
-                key={target.key}
-                type="button"
-                onClick={() => handleSelect(target)}
-                className="w-full flex items-center justify-between gap-3 px-5 py-3 text-left hover:bg-sky-50/70 dark:hover:bg-sky-950/30 transition-colors cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                      {target.fullName}
-                    </span>
-                    <span
-                      className={`shrink-0 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                        target.effectiveRole === 'super_admin'
-                          ? 'bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-300'
-                          : target.effectiveRole === 'captain'
-                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300'
-                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                      }`}
-                    >
-                      {target.effectiveRole === 'super_admin' ? (
-                        <ShieldCheck className="h-2.5 w-2.5" />
-                      ) : target.effectiveRole === 'captain' ? (
-                        <Shield className="h-2.5 w-2.5" />
-                      ) : (
-                        <User className="h-2.5 w-2.5" />
-                      )}
-                      {target.roleDetailLabel}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
-                    {target.teamNames.length > 0 ? target.teamNames.join(', ') : 'Takım bilgisi yok'}
-                    {target.email
-                      ? ` • ${target.email}${target.secondaryEmail ? `, ${target.secondaryEmail}` : ''}`
-                      : ' • E-posta yok (Google ile giriş yapamaz)'}
-                  </p>
-                </div>
-                <span className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                  Önizle
-                </span>
-              </button>
-            ))
+            <List disablePadding>
+              {filteredTargets.map((target, idx) => (
+                <ListItemButton
+                  key={target.key}
+                  divider={idx < filteredTargets.length - 1}
+                  onClick={() => handleSelect(target)}
+                  sx={{ py: 1.25, px: 2.5 }}
+                >
+                  <ListItemText
+                    primary={
+                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          {target.fullName}
+                        </Typography>
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          color={
+                            target.effectiveRole === 'super_admin'
+                              ? 'primary'
+                              : target.effectiveRole === 'captain'
+                                ? 'warning'
+                                : 'default'
+                          }
+                          icon={
+                            target.effectiveRole === 'super_admin' ? (
+                              <VerifiedUserOutlinedIcon sx={{ fontSize: 13 }} />
+                            ) : target.effectiveRole === 'captain' ? (
+                              <ShieldOutlinedIcon sx={{ fontSize: 13 }} />
+                            ) : (
+                              <PersonOutlineIcon sx={{ fontSize: 13 }} />
+                            )
+                          }
+                          label={target.roleDetailLabel}
+                          sx={{ height: 20, fontSize: '0.68rem' }}
+                        />
+                      </Stack>
+                    }
+                    secondary={
+                      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', mt: 0.25 }}>
+                        {target.teamNames.length > 0 ? target.teamNames.join(', ') : 'Takım bilgisi yok'}
+                        {target.email
+                          ? ` • ${target.email}${target.secondaryEmail ? `, ${target.secondaryEmail}` : ''}`
+                          : ' • E-posta yok (Google ile giriş yapamaz)'}
+                      </Typography>
+                    }
+                  />
+                  <Chip label="Önizle" size="small" variant="outlined" sx={{ ml: 1.5 }} />
+                </ListItemButton>
+              ))}
+            </List>
           )}
-        </div>
+        </Box>
 
-        <div className="border-t border-slate-200 bg-slate-50 px-5 py-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400">
-          Önizleme modunda tüm formlar ve butonlar test edilebilir; veritabanına hiçbir yazma yapılmaz.
-        </div>
-      </div>
-    </div>
+        <Divider />
+        <Box sx={{ px: 2.5, py: 1.25, bgcolor: 'background.default' }}>
+          <Typography variant="caption" color="text.secondary">
+            Önizleme modunda tüm formlar ve butonlar test edilebilir; veritabanına hiçbir yazma yapılmaz.
+          </Typography>
+        </Box>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -419,42 +439,49 @@ export function PreviewFloatingBadge() {
   if (!isPreviewMode || !previewTarget) return null;
 
   return (
-    <div
+    <Box
       role="region"
       aria-label="Önizleme Modu Bilgisi"
-      className="fixed bottom-4 left-4 z-40 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-amber-300/90 bg-white/95 p-3.5 shadow-xl backdrop-blur dark:border-amber-700/70 dark:bg-slate-900/95"
+      sx={{
+        position: 'sticky',
+        top: 0,
+        zIndex: (theme) => theme.zIndex.appBar + 10,
+      }}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300">
-            <Eye className="h-3.5 w-3.5" />
-          </span>
-          <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+      <Alert
+        severity="warning"
+        variant="filled"
+        icon={<VisibilityOutlinedIcon fontSize="small" />}
+        action={
+          <Button
+            color="inherit"
+            size="small"
+            variant="outlined"
+            startIcon={<LogoutIcon fontSize="small" />}
+            onClick={exitPreview}
+            sx={{ whiteSpace: 'nowrap', borderColor: 'rgba(255,255,255,0.6)' }}
+          >
+            Önizlemeden Çık
+          </Button>
+        }
+        sx={{
+          borderRadius: 0,
+          py: 0.5,
+          px: { xs: 2, sm: 3 },
+          alignItems: 'center',
+        }}
+      >
+        <Typography variant="caption" sx={{ fontWeight: 500, display: 'block', lineHeight: 1.4 }}>
+          <strong>
             Önizleme: {previewTarget.fullName} ({previewTarget.roleBadgeLabel})
-          </p>
-        </div>
-      </div>
-
-      <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-        Bu bölüm sadece test amaçlıdır; diğer rollerle empati sağlar, hiçbir değişiklik veritabanına kaydedilmez.
-      </p>
-
-      {!previewTarget.email && !previewTarget.secondaryEmail && (
-        <p className="mt-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300">
-          Bu üyenin e-postası kayıtlı değil (Google ile giriş yapamaz)
-        </p>
-      )}
-
-      <div className="mt-2.5 flex justify-end">
-        <button
-          type="button"
-          onClick={exitPreview}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors cursor-pointer"
-        >
-          <LogOut className="h-3.5 w-3.5" />
-          Önizlemeden Çık
-        </button>
-      </div>
-    </div>
+          </strong>{' '}
+          — Bu bölüm sadece test amaçlıdır; diğer rollerle empati sağlar, hiçbir değişiklik veritabanına
+          kaydedilmez.
+          {!previewTarget.email && !previewTarget.secondaryEmail && (
+            <> • Bu üyenin e-postası kayıtlı değil (Google ile giriş yapamaz).</>
+          )}
+        </Typography>
+      </Alert>
+    </Box>
   );
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Box, CircularProgress, Stack, Typography } from '@mui/material';
 import { fetchMyConversations, fetchTeams } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
@@ -59,7 +60,6 @@ export function HybridUserView() {
           ? previewData.teams.filter((t) => allMyTeamIds.has(t.id))
           : await fetchTeams();
 
-      // Kaptan olunan takımlar üstte, ardından alfabetik sıralı
       const sorted = [...list].sort((a, b) => {
         const aCap = captainTeamIds.has(a.id) ? 0 : 1;
         const bCap = captainTeamIds.has(b.id) ? 0 : 1;
@@ -85,7 +85,6 @@ export function HybridUserView() {
     void refreshUnreadCount();
   }, [loadTeams, refreshUnreadCount]);
 
-  // Oturum başına TEK hafif Realtime kanalı (mesajlar + sohbetler + talep güncellemeleri)
   useEffect(() => {
     if (isPreviewMode) return;
     const channel = supabase
@@ -119,22 +118,41 @@ export function HybridUserView() {
 
   if (loading && teams.length === 0) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-        <div className="text-center space-y-2">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-sky-600 dark:border-slate-700 dark:border-t-sky-400" />
-          <p className="text-xs text-slate-500 dark:text-slate-400">Takımlar yükleniyor...</p>
-        </div>
-      </div>
+      <Box
+        sx={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          bgcolor: 'background.default',
+        }}
+      >
+        <Stack spacing={1.5} sx={{ alignItems: 'center' }}>
+          <CircularProgress size={32} />
+          <Typography variant="caption" color="text.secondary">
+            Takımlar yükleniyor...
+          </Typography>
+        </Stack>
+      </Box>
     );
   }
 
   if (error && teams.length === 0) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
-        <div className="max-w-md rounded-xl border border-rose-200 bg-white p-6 text-sm text-rose-700 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300">
+      <Box
+        sx={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          bgcolor: 'background.default',
+          p: 3,
+        }}
+      >
+        <Alert severity="error" variant="outlined" sx={{ maxWidth: 440 }}>
           {error}
-        </div>
-      </div>
+        </Alert>
+      </Box>
     );
   }
 

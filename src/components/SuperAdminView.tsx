@@ -1,26 +1,56 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Archive,
-  CalendarArrowUp,
-  CalendarClock,
-  Check,
-  CloudUpload,
-  Download,
-  ExternalLink,
-  FileSpreadsheet,
-  FileText,
-  LayoutList,
-  MessageSquare,
-  Pencil,
-  Plus,
-  Search,
-  Shield,
-  StickyNote,
-  Trash2,
-  Users,
-  X,
-} from 'lucide-react';
+  Alert,
+  Badge,
+  Box,
+  Button,
+  Chip,
+  Divider,
+  FormControl,
+  IconButton,
+  InputAdornment,
+  Link,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  ListSubheader,
+  Menu,
+  MenuItem,
+  Paper,
+  Select,
+  Stack,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
+import CheckIcon from '@mui/icons-material/Check';
+import CloseIcon from '@mui/icons-material/Close';
+import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
+import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
+import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import EventRepeatOutlinedIcon from '@mui/icons-material/EventRepeatOutlined';
+import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
+import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import SearchIcon from '@mui/icons-material/Search';
+import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
+import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
+import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
+import ViewListOutlinedIcon from '@mui/icons-material/ViewListOutlined';
 import {
   PREVIEW_SIMULATED_TOAST,
   createMemberAdmin,
@@ -147,14 +177,7 @@ export function SuperAdminView() {
   const [driveModalOpen, setDriveModalOpen] = useState(false);
   const [previewPickerOpen, setPreviewPickerOpen] = useState(false);
   const [termTransitionOpen, setTermTransitionOpen] = useState(false);
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [exportMenuPos, setExportMenuPos] = useState<{ top: number; left: number; width: number }>({
-    top: 0,
-    left: 16,
-    width: 300,
-  });
-  const exportBtnRef = useRef<HTMLButtonElement>(null);
-  const exportMenuRef = useRef<HTMLDivElement>(null);
+  const [exportMenuAnchor, setExportMenuAnchor] = useState<null | HTMLElement>(null);
 
   // Inline team rename state (Super Admin)
   const [isEditingTeamName, setIsEditingTeamName] = useState(false);
@@ -322,64 +345,6 @@ export function SuperAdminView() {
     };
   }, [refreshRequestsOnly, refreshUnreadMessages, isPreviewMode, isEffectiveFounder]);
 
-  // Viewport-aware Export dropdown positioning + outside click & Escape close
-  const updateExportMenuPosition = useCallback(() => {
-    const btn = exportBtnRef.current;
-    if (!btn) return;
-    const rect = btn.getBoundingClientRect();
-    const padding = 16;
-    const menuWidth = Math.min(304, Math.max(240, window.innerWidth - padding * 2));
-    let left = rect.right - menuWidth;
-    if (left < padding) left = padding;
-    if (left + menuWidth > window.innerWidth - padding) {
-      left = Math.max(padding, window.innerWidth - menuWidth - padding);
-    }
-
-    const estimatedHeight = Math.min(460, window.innerHeight * 0.75);
-    const spaceBelow = window.innerHeight - rect.bottom - 12;
-    const spaceAbove = rect.top - 12;
-    let top = rect.bottom + 6;
-    if (spaceBelow < 240 && spaceAbove > spaceBelow) {
-      top = Math.max(12, rect.top - estimatedHeight - 6);
-    }
-
-    setExportMenuPos({ top, left, width: menuWidth });
-  }, []);
-
-  useEffect(() => {
-    if (!exportMenuOpen) return;
-    updateExportMenuPosition();
-
-    const onMouseDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        exportMenuRef.current &&
-        !exportMenuRef.current.contains(target) &&
-        exportBtnRef.current &&
-        !exportBtnRef.current.contains(target)
-      ) {
-        setExportMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setExportMenuOpen(false);
-      }
-    };
-    const onReposition = () => updateExportMenuPosition();
-
-    document.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('keydown', onKeyDown);
-    window.addEventListener('resize', onReposition);
-    window.addEventListener('scroll', onReposition, true);
-    return () => {
-      document.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('resize', onReposition);
-      window.removeEventListener('scroll', onReposition, true);
-    };
-  }, [exportMenuOpen, updateExportMenuPosition]);
-
   const activeTerm = useMemo(
     () => academicTerms.find((t) => t.is_active) ?? null,
     [academicTerms],
@@ -398,7 +363,6 @@ export function SuperAdminView() {
     [changeRequests],
   );
 
-  // Admin onay havuzu: Kurucu tüm talepleri görür; Tam Yetkili add_admin ve (Standart admin için) remove_admin görür
   const visibleAdminRequestsForDrawer = useMemo(() => {
     if (!profile) return [] as AdminChangeRequest[];
     if (profile.is_founder) return adminRequests;
@@ -574,7 +538,7 @@ export function SuperAdminView() {
   };
 
   const runExport = async (fn: () => Promise<void> | void, label: string) => {
-    setExportMenuOpen(false);
+    setExportMenuAnchor(null);
     try {
       setExportErrorReport(null);
       await fn();
@@ -595,656 +559,731 @@ export function SuperAdminView() {
     }
   };
 
-  const tabBtnCls = (tab: AdminTab) =>
-    `inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-      activeTab === tab
-        ? 'bg-slate-900 text-white dark:bg-sky-600'
-        : 'text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800'
-    }`;
-
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
+    <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
       <Navbar
         pendingCount={totalPendingBadgeCount}
         onOpenNotifications={() => setDrawerOpen(true)}
         onOpenPreviewPicker={() => setPreviewPickerOpen(true)}
       />
 
-      <main className="flex-1 w-full mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-5">
-        {/* 1 Haziran Dönem Geçişi Bildirim Çubuğu (Yalnızca Kurucu & Tam Yetkili) */}
-        {isJuneTransitionReady && activeTerm && canExportAndDrive && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200">
-            <div className="flex items-center gap-2.5">
-              <CalendarArrowUp className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              <span>
+      <Box
+        component="main"
+        sx={{ flex: 1, width: '100%', maxWidth: 1280, mx: 'auto', px: { xs: 2, sm: 3 }, py: 3 }}
+      >
+        <Stack spacing={2.5}>
+          {/* 1 Haziran Dönem Geçişi Bildirim Çubuğu */}
+          {isJuneTransitionReady && activeTerm && canExportAndDrive && (
+            <Alert
+              severity="warning"
+              variant="outlined"
+              icon={<EventRepeatOutlinedIcon fontSize="small" />}
+              action={
+                <Button
+                  size="small"
+                  variant="contained"
+                  color="warning"
+                  startIcon={<EventRepeatOutlinedIcon fontSize="small" />}
+                  onClick={() => setTermTransitionOpen(true)}
+                  sx={{ whiteSpace: 'nowrap' }}
+                >
+                  Yeni Döneme Geç
+                </Button>
+              }
+            >
+              <Typography variant="caption">
                 Yeni döneme (<strong>{getSuggestedNextTermLabel(activeTerm)}</strong>) geçiş hazır. Aktif dönem:{' '}
                 <strong>{activeTerm.label}</strong>.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setTermTransitionOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 cursor-pointer"
-            >
-              <CalendarArrowUp className="h-3.5 w-3.5" />
-              Yeni Döneme Geç
-            </button>
-          </div>
-        )}
-
-        {/* Tam Yetkili Süper Admin Dışa Aktar Hata Bildirim Çubuğu */}
-        {exportErrorReport && canReportErrorToFounder && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200">
-            <div className="min-w-0 flex-1">
-              <span className="font-semibold">{exportErrorReport.payload.operation} hatası:</span>{' '}
-              {exportErrorReport.payload.errorMessage}
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                disabled={exportErrorReport.reported}
-                onClick={() => setExportReportModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-60 cursor-pointer"
-              >
-                {exportErrorReport.reported ? 'Kurucu Admine İletildi ✓' : 'Hatayı Kurucu Admine İlet'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setExportErrorReport(null)}
-                aria-label="Hata bildirimini kapat"
-                className="rounded-md p-1 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50 cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Süper Admin Üst Sekme Çubuğu */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
-          <nav className="flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={() => setActiveTab('overview')} className={tabBtnCls('overview')}>
-              <LayoutList className="h-4 w-4" />
-              Genel Özet ({teams.length})
-            </button>
-            <button type="button" onClick={() => setActiveTab('teams')} className={tabBtnCls('teams')}>
-              <Users className="h-4 w-4" />
-              Takımlar &amp; Üyeler
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('former_members')}
-              className={tabBtnCls('former_members')}
-            >
-              <Archive className="h-4 w-4" />
-              Eski Üyeler ({formerMembers.length})
-            </button>
-            <button type="button" onClick={() => setActiveTab('messages')} className={tabBtnCls('messages')}>
-              <MessageSquare className="h-4 w-4" />
-              Mesajlar
-              {totalUnreadMessages > 0 && (
-                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white">
-                  {totalUnreadMessages}
-                </span>
-              )}
-            </button>
-            <button type="button" onClick={() => setActiveTab('notes')} className={tabBtnCls('notes')}>
-              <StickyNote className="h-4 w-4" />
-              Kulüp Notları ({clubNotes.length})
-            </button>
-            <button type="button" onClick={() => setActiveTab('terms')} className={tabBtnCls('terms')}>
-              <CalendarClock className="h-4 w-4" />
-              Dönem Geçmişi
-              {activeTerm && (
-                <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800 dark:bg-sky-900/60 dark:text-sky-200">
-                  {activeTerm.label}
-                </span>
-              )}
-            </button>
-            <button type="button" onClick={() => setActiveTab('admins')} className={tabBtnCls('admins')}>
-              <Shield className="h-4 w-4" />
-              Admin Yönetimi ({superAdmins.length})
-            </button>
-          </nav>
-
-          {(activeTab === 'overview' || activeTab === 'teams') && (
-            <div className="flex flex-wrap items-center gap-2">
-              {canExportAndDrive && (
-                <>
-                  {/* Dışa Aktar Menüsü (Viewport-aware Fixed Portal) */}
-                  <div className="relative">
-                    <button
-                      ref={exportBtnRef}
-                      type="button"
-                      onClick={() => setExportMenuOpen((v) => !v)}
-                      aria-expanded={exportMenuOpen}
-                      aria-haspopup="menu"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <Download className="h-4 w-4" />
-                      Dışa Aktar
-                    </button>
-
-                    {exportMenuOpen &&
-                      createPortal(
-                        <div
-                          ref={exportMenuRef}
-                          role="menu"
-                          style={{
-                            position: 'fixed',
-                            top: exportMenuPos.top,
-                            left: exportMenuPos.left,
-                            width: exportMenuPos.width,
-                          }}
-                          className="z-50 max-h-[75vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
-                        >
-                          <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase text-slate-400">
-                            PDF Raporları (T.C. Hariç)
-                          </div>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() =>
-                              void runExport(
-                                () => downloadSummaryPdf(teams, allMembers, activeTerm?.label),
-                                'Tüm Takımlar Özet PDF',
-                              )
-                            }
-                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <FileText className="mt-0.5 h-3.5 w-3.5 text-rose-500 shrink-0" />
-                            <span>Tüm Takımlar Özet Raporu (PDF)</span>
-                          </button>
-                          {selectedTeam && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() =>
-                                void runExport(
-                                  () =>
-                                    downloadTeamDetailedPdf(teams, allMembers, selectedTeam, activeTerm?.label),
-                                  `${selectedTeam.name} Detaylı PDF`,
-                                )
-                              }
-                              className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                            >
-                              <FileText className="mt-0.5 h-3.5 w-3.5 text-rose-500 shrink-0" />
-                              <span>Seçili Takım Üye &amp; İSG ({selectedTeam.name}) (PDF)</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() =>
-                              void runExport(
-                                () => downloadTeamDetailedPdf(teams, allMembers, undefined, activeTerm?.label),
-                                'Tüm Takımlar Sayfa Sayfa PDF',
-                              )
-                            }
-                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <FileText className="mt-0.5 h-3.5 w-3.5 text-rose-500 shrink-0" />
-                            <span>Tüm Takımlar Sayfa Sayfa Liste (PDF)</span>
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() =>
-                              void runExport(
-                                () => downloadMissingIsgPdf(teams, allMembers, activeTerm?.label),
-                                'İSG Eksik Üyeler PDF',
-                              )
-                            }
-                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <FileText className="mt-0.5 h-3.5 w-3.5 text-rose-500 shrink-0" />
-                            <span>İSG Eksik Olan Üyeler Raporu (PDF)</span>
-                          </button>
-
-                          <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
-                          <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase text-slate-400">
-                            Excel (.xlsx — T.C. Dahil)
-                          </div>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() =>
-                              void runExport(() => downloadSummaryExcel(teams, allMembers), 'Tüm Takımlar Özet Excel')
-                            }
-                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <FileSpreadsheet className="mt-0.5 h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                            <span>Tüm Takımlar Özet Raporu (.xlsx)</span>
-                          </button>
-                          {selectedTeam && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() =>
-                                void runExport(
-                                  () => downloadTeamDetailedExcel(teams, allMembers, selectedTeam),
-                                  `${selectedTeam.name} Detaylı Excel`,
-                                )
-                              }
-                              className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                            >
-                              <FileSpreadsheet className="mt-0.5 h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                              <span>Seçili Takım Üye &amp; İSG ({selectedTeam.name}) (.xlsx)</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() =>
-                              void runExport(
-                                () => downloadTeamDetailedExcel(teams, allMembers),
-                                'Tüm Takımlar Detaylı Excel',
-                              )
-                            }
-                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <FileSpreadsheet className="mt-0.5 h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                            <span>Tüm Takımlar Detaylı Liste (.xlsx)</span>
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() =>
-                              void runExport(() => downloadMissingIsgExcel(teams, allMembers), 'İSG Eksik Üyeler Excel')
-                            }
-                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <FileSpreadsheet className="mt-0.5 h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                            <span>İSG Eksik Olan Üyeler Raporu (.xlsx)</span>
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() =>
-                              void runExport(
-                                () => downloadFormerMembersExcel(formerMembers, activeTerm?.label),
-                                'Eski Üyeler Excel',
-                              )
-                            }
-                            className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs leading-snug whitespace-normal text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <FileSpreadsheet className="mt-0.5 h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                            <span>Eski Üyeler Arşivi (eski_uyeler_tumdonem.xlsx)</span>
-                          </button>
-                        </div>,
-                        document.body,
-                      )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setDriveModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60 cursor-pointer"
-                  >
-                    <CloudUpload className="h-4 w-4" />
-                    Drive Güncelle
-                  </button>
-                </>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setTeamModal({ mode: 'create' })}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                Yeni Takım
-              </button>
-            </div>
+              </Typography>
+            </Alert>
           )}
-        </div>
 
-        {loading ? (
-          <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-            Veriler yükleniyor...
-          </div>
-        ) : activeTab === 'former_members' ? (
-          <FormerMembersTab
-            formerMembers={formerMembers}
-            activeSeasonLabel={activeTerm?.label}
-            canExport={canExportAndDrive}
-            canViewTcNo={canViewTcNo}
-          />
-        ) : activeTab === 'messages' ? (
-          <MessagesTab
-            realtimeSignal={realtimeSignal}
-            onUnreadChange={refreshUnreadMessages}
-          />
-        ) : activeTab === 'notes' ? (
-          <ClubNotesTab notes={clubNotes} onRefresh={loadAllData} />
-        ) : activeTab === 'terms' ? (
-          <TermHistoryTab
-            terms={academicTerms}
-            snapshots={termSnapshots}
-            activeTerm={activeTerm}
-            canManageTerms={canExportAndDrive}
-            canViewTcNo={canViewTcNo}
-            onOpenTransitionModal={() => setTermTransitionOpen(true)}
-          />
-        ) : activeTab === 'admins' ? (
-          <AdminManagementTab
-            admins={superAdmins}
-            auditLogs={auditLogs}
-            adminRequests={adminRequests}
-            onRefresh={loadAllData}
-          />
-        ) : (
-          <div className="space-y-4">
-            {/* Arama & Filtre Çubuğu (Hem Genel Özet hem Takımlar & Üyeler için ortak) */}
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-              <div className="sm:col-span-2 relative">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                <input
-                  type="text"
+          {/* Dışa Aktar Hata Bildirim Çubuğu */}
+          {exportErrorReport && canReportErrorToFounder && (
+            <Alert
+              severity="error"
+              variant="outlined"
+              onClose={() => setExportErrorReport(null)}
+              action={
+                <Button
+                  size="small"
+                  variant="contained"
+                  color="warning"
+                  disabled={exportErrorReport.reported}
+                  onClick={() => setExportReportModalOpen(true)}
+                  sx={{ whiteSpace: 'nowrap', mr: 1 }}
+                >
+                  {exportErrorReport.reported ? 'Kurucu Admine İletildi ✓' : 'Hatayı Kurucu Admine İlet'}
+                </Button>
+              }
+            >
+              <Typography variant="caption">
+                <strong>{exportErrorReport.payload.operation} hatası:</strong>{' '}
+                {exportErrorReport.payload.errorMessage}
+              </Typography>
+            </Alert>
+          )}
+
+          {/* Süper Admin Üst Sekme Çubuğu ve Aksiyonlar */}
+          <Stack
+            direction={{ xs: 'column', lg: 'row' }}
+            spacing={1.5}
+            sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', lg: 'center' }, borderBottom: 1, borderColor: 'divider' }}
+          >
+            <Tabs
+              value={activeTab}
+              onChange={(_, val: AdminTab) => setActiveTab(val)}
+              variant="scrollable"
+              scrollButtons="auto"
+              sx={{ minHeight: 44 }}
+            >
+              <Tab
+                value="overview"
+                icon={<ViewListOutlinedIcon fontSize="small" />}
+                iconPosition="start"
+                label={`Genel Özet (${teams.length})`}
+              />
+              <Tab
+                value="teams"
+                icon={<GroupOutlinedIcon fontSize="small" />}
+                iconPosition="start"
+                label="Takımlar & Üyeler"
+              />
+              <Tab
+                value="former_members"
+                icon={<ArchiveOutlinedIcon fontSize="small" />}
+                iconPosition="start"
+                label={`Eski Üyeler (${formerMembers.length})`}
+              />
+              <Tab
+                value="messages"
+                icon={
+                  <Badge badgeContent={totalUnreadMessages} color="error" max={99}>
+                    <ForumOutlinedIcon fontSize="small" />
+                  </Badge>
+                }
+                iconPosition="start"
+                label="Mesajlar"
+              />
+              <Tab
+                value="notes"
+                icon={<StickyNote2OutlinedIcon fontSize="small" />}
+                iconPosition="start"
+                label={`Kulüp Notları (${clubNotes.length})`}
+              />
+              <Tab
+                value="terms"
+                icon={<CalendarMonthOutlinedIcon fontSize="small" />}
+                iconPosition="start"
+                label={
+                  <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+                    <span>Dönem Geçmişi</span>
+                    {activeTerm && (
+                      <Chip
+                        label={activeTerm.label}
+                        size="small"
+                        color="primary"
+                        variant="outlined"
+                        sx={{ height: 18, fontSize: '0.66rem' }}
+                      />
+                    )}
+                  </Stack>
+                }
+              />
+              <Tab
+                value="admins"
+                icon={<ShieldOutlinedIcon fontSize="small" />}
+                iconPosition="start"
+                label={`Admin Yönetimi (${superAdmins.length})`}
+              />
+            </Tabs>
+
+            {(activeTab === 'overview' || activeTab === 'teams') && (
+              <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', pb: { xs: 1.25, lg: 0.75 } }}>
+                {canExportAndDrive && (
+                  <>
+                    <Button
+                      variant="outlined"
+                      color="inherit"
+                      size="small"
+                      startIcon={<DownloadOutlinedIcon fontSize="small" />}
+                      onClick={(e) => setExportMenuAnchor(e.currentTarget)}
+                      sx={{ borderColor: 'divider' }}
+                    >
+                      Dışa Aktar
+                    </Button>
+                    <Menu
+                      anchorEl={exportMenuAnchor}
+                      open={Boolean(exportMenuAnchor)}
+                      onClose={() => setExportMenuAnchor(null)}
+                      slotProps={{ paper: { sx: { width: 310, maxWidth: 'calc(100vw - 32px)' } } }}
+                    >
+                      <ListSubheader sx={{ fontSize: '0.7rem', fontWeight: 700, lineHeight: '30px' }}>
+                        PDF RAPORLARI (T.C. HARİÇ)
+                      </ListSubheader>
+                      <MenuItem
+                        onClick={() =>
+                          void runExport(
+                            () => downloadSummaryPdf(teams, allMembers, activeTerm?.label),
+                            'Tüm Takımlar Özet PDF',
+                          )
+                        }
+                      >
+                        <ListItemIcon>
+                          <DescriptionOutlinedIcon fontSize="small" color="error" />
+                        </ListItemIcon>
+                        <ListItemText slotProps={{ primary: { variant: 'caption', sx: { whiteSpace: 'normal' } } }}>
+                          Tüm Takımlar Özet Raporu (PDF)
+                        </ListItemText>
+                      </MenuItem>
+                      {selectedTeam && (
+                        <MenuItem
+                          onClick={() =>
+                            void runExport(
+                              () =>
+                                downloadTeamDetailedPdf(teams, allMembers, selectedTeam, activeTerm?.label),
+                              `${selectedTeam.name} Detaylı PDF`,
+                            )
+                          }
+                        >
+                          <ListItemIcon>
+                            <DescriptionOutlinedIcon fontSize="small" color="error" />
+                          </ListItemIcon>
+                          <ListItemText slotProps={{ primary: { variant: 'caption', sx: { whiteSpace: 'normal' } } }}>
+                            Seçili Takım Üye &amp; İSG ({selectedTeam.name}) (PDF)
+                          </ListItemText>
+                        </MenuItem>
+                      )}
+                      <MenuItem
+                        onClick={() =>
+                          void runExport(
+                            () => downloadTeamDetailedPdf(teams, allMembers, undefined, activeTerm?.label),
+                            'Tüm Takımlar Sayfa Sayfa PDF',
+                          )
+                        }
+                      >
+                        <ListItemIcon>
+                          <DescriptionOutlinedIcon fontSize="small" color="error" />
+                        </ListItemIcon>
+                        <ListItemText slotProps={{ primary: { variant: 'caption', sx: { whiteSpace: 'normal' } } }}>
+                          Tüm Takımlar Sayfa Sayfa Liste (PDF)
+                        </ListItemText>
+                      </MenuItem>
+                      <MenuItem
+                        onClick={() =>
+                          void runExport(
+                            () => downloadMissingIsgPdf(teams, allMembers, activeTerm?.label),
+                            'İSG Eksik Üyeler PDF',
+                          )
+                        }
+                      >
+                        <ListItemIcon>
+                          <DescriptionOutlinedIcon fontSize="small" color="error" />
+                        </ListItemIcon>
+                        <ListItemText slotProps={{ primary: { variant: 'caption', sx: { whiteSpace: 'normal' } } }}>
+                          İSG Eksik Olan Üyeler Raporu (PDF)
+                        </ListItemText>
+                      </MenuItem>
+
+                      <Divider sx={{ my: 0.5 }} />
+                      <ListSubheader sx={{ fontSize: '0.7rem', fontWeight: 700, lineHeight: '30px' }}>
+                        EXCEL (.XLSX — T.C. DAHİL)
+                      </ListSubheader>
+                      <MenuItem
+                        onClick={() =>
+                          void runExport(() => downloadSummaryExcel(teams, allMembers), 'Tüm Takımlar Özet Excel')
+                        }
+                      >
+                        <ListItemIcon>
+                          <TableChartOutlinedIcon fontSize="small" color="success" />
+                        </ListItemIcon>
+                        <ListItemText slotProps={{ primary: { variant: 'caption', sx: { whiteSpace: 'normal' } } }}>
+                          Tüm Takımlar Özet Raporu (.xlsx)
+                        </ListItemText>
+                      </MenuItem>
+                      {selectedTeam && (
+                        <MenuItem
+                          onClick={() =>
+                            void runExport(
+                              () => downloadTeamDetailedExcel(teams, allMembers, selectedTeam),
+                              `${selectedTeam.name} Detaylı Excel`,
+                            )
+                          }
+                        >
+                          <ListItemIcon>
+                            <TableChartOutlinedIcon fontSize="small" color="success" />
+                          </ListItemIcon>
+                          <ListItemText slotProps={{ primary: { variant: 'caption', sx: { whiteSpace: 'normal' } } }}>
+                            Seçili Takım Üye &amp; İSG ({selectedTeam.name}) (.xlsx)
+                          </ListItemText>
+                        </MenuItem>
+                      )}
+                      <MenuItem
+                        onClick={() =>
+                          void runExport(
+                            () => downloadTeamDetailedExcel(teams, allMembers),
+                            'Tüm Takımlar Detaylı Excel',
+                          )
+                        }
+                      >
+                        <ListItemIcon>
+                          <TableChartOutlinedIcon fontSize="small" color="success" />
+                        </ListItemIcon>
+                        <ListItemText slotProps={{ primary: { variant: 'caption', sx: { whiteSpace: 'normal' } } }}>
+                          Tüm Takımlar Detaylı Liste (.xlsx)
+                        </ListItemText>
+                      </MenuItem>
+                      <MenuItem
+                        onClick={() =>
+                          void runExport(() => downloadMissingIsgExcel(teams, allMembers), 'İSG Eksik Üyeler Excel')
+                        }
+                      >
+                        <ListItemIcon>
+                          <TableChartOutlinedIcon fontSize="small" color="success" />
+                        </ListItemIcon>
+                        <ListItemText slotProps={{ primary: { variant: 'caption', sx: { whiteSpace: 'normal' } } }}>
+                          İSG Eksik Olan Üyeler Raporu (.xlsx)
+                        </ListItemText>
+                      </MenuItem>
+                      <MenuItem
+                        onClick={() =>
+                          void runExport(
+                            () => downloadFormerMembersExcel(formerMembers, activeTerm?.label),
+                            'Eski Üyeler Excel',
+                          )
+                        }
+                      >
+                        <ListItemIcon>
+                          <TableChartOutlinedIcon fontSize="small" color="success" />
+                        </ListItemIcon>
+                        <ListItemText slotProps={{ primary: { variant: 'caption', sx: { whiteSpace: 'normal' } } }}>
+                          Eski Üyeler Arşivi (eski_uyeler_tumdonem.xlsx)
+                        </ListItemText>
+                      </MenuItem>
+                    </Menu>
+
+                    <Button
+                      variant="outlined"
+                      color="primary"
+                      size="small"
+                      startIcon={<CloudUploadOutlinedIcon fontSize="small" />}
+                      onClick={() => setDriveModalOpen(true)}
+                    >
+                      Drive Güncelle
+                    </Button>
+                  </>
+                )}
+
+                <Button
+                  variant="contained"
+                  size="small"
+                  startIcon={<AddIcon fontSize="small" />}
+                  onClick={() => setTeamModal({ mode: 'create' })}
+                >
+                  Yeni Takım
+                </Button>
+              </Stack>
+            )}
+          </Stack>
+
+          {loading ? (
+            <Paper sx={{ p: 6, textAlign: 'center' }}>
+              <Typography variant="body2" color="text.secondary">
+                Veriler yükleniyor...
+              </Typography>
+            </Paper>
+          ) : activeTab === 'former_members' ? (
+            <FormerMembersTab
+              formerMembers={formerMembers}
+              activeSeasonLabel={activeTerm?.label}
+              canExport={canExportAndDrive}
+              canViewTcNo={canViewTcNo}
+            />
+          ) : activeTab === 'messages' ? (
+            <MessagesTab
+              realtimeSignal={realtimeSignal}
+              onUnreadChange={refreshUnreadMessages}
+            />
+          ) : activeTab === 'notes' ? (
+            <ClubNotesTab notes={clubNotes} onRefresh={loadAllData} />
+          ) : activeTab === 'terms' ? (
+            <TermHistoryTab
+              terms={academicTerms}
+              snapshots={termSnapshots}
+              activeTerm={activeTerm}
+              canManageTerms={canExportAndDrive}
+              canViewTcNo={canViewTcNo}
+              onOpenTransitionModal={() => setTermTransitionOpen(true)}
+            />
+          ) : activeTab === 'admins' ? (
+            <AdminManagementTab
+              admins={superAdmins}
+              auditLogs={auditLogs}
+              adminRequests={adminRequests}
+              onRefresh={loadAllData}
+            />
+          ) : (
+            <Stack spacing={2}>
+              {/* Arama & Filtre Çubuğu */}
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                <TextField
+                  fullWidth
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={canViewTcNo ? 'Takım, kategori, üye veya T.C. ara...' : 'Takım, kategori veya üye ara...'}
-                  className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  slotProps={{
+                    input: {
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchIcon fontSize="small" color="action" />
+                        </InputAdornment>
+                      ),
+                    },
+                  }}
                 />
-              </div>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as 'ALL' | TeamStatus)}
-                aria-label="Durum Filtresi"
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              >
-                <option value="ALL">Tüm Durumlar</option>
-                {TEAM_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                aria-label="Kategori Filtresi"
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              >
-                <option value="ALL">Tüm Kategoriler</option>
-                {categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 170 } }}>
+                  <Select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value as 'ALL' | TeamStatus)}
+                    inputProps={{ 'aria-label': 'Durum Filtresi' }}
+                  >
+                    <MenuItem value="ALL">Tüm Durumlar</MenuItem>
+                    {TEAM_STATUSES.map((s) => (
+                      <MenuItem key={s} value={s}>
+                        {s}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 200 } }}>
+                  <Select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    inputProps={{ 'aria-label': 'Kategori Filtresi' }}
+                  >
+                    <MenuItem value="ALL">Tüm Kategoriler</MenuItem>
+                    {categories.map((c) => (
+                      <MenuItem key={c} value={c}>
+                        {c}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Stack>
 
-            {activeTab === 'overview' ? (
-              <TeamsOverviewTab
-                teams={filteredTeams}
-                allMembers={allMembers}
-                pendingTeamIds={pendingTeamIds}
-                onSelectTeam={(teamId) => {
-                  setSelectedTeamId(teamId);
-                  setActiveTab('teams');
-                }}
-              />
-            ) : (
-              /* Ana Master-Detail Alanı */
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                {/* Sol: Takım Listesi */}
-                <div className="lg:col-span-4 rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
-                  <div className="border-b border-slate-200 px-4 py-3 text-xs font-semibold uppercase text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                    Takımlar ({filteredTeams.length})
-                  </div>
-                  {filteredTeams.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-slate-500">Filtreye uygun takım bulunamadı.</div>
-                  ) : (
-                    <ul className="divide-y divide-slate-200 dark:divide-slate-800 max-h-[65vh] overflow-y-auto">
-                      {filteredTeams.map((team) => {
-                        const tMembers = allMembers.filter((m) => m.team_id === team.id);
-                        const isgOk = tMembers.filter((m) => m.isg_status).length;
-                        const isSelected = team.id === selectedTeamId;
-                        const hasPending = pendingTeamIds.has(team.id);
+              {activeTab === 'overview' ? (
+                <TeamsOverviewTab
+                  teams={filteredTeams}
+                  allMembers={allMembers}
+                  pendingTeamIds={pendingTeamIds}
+                  onSelectTeam={(teamId) => {
+                    setSelectedTeamId(teamId);
+                    setActiveTab('teams');
+                  }}
+                />
+              ) : (
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', lg: '330px 1fr' },
+                    gap: 2.5,
+                    alignItems: 'start',
+                  }}
+                >
+                  {/* Sol: Takım Listesi */}
+                  <Paper sx={{ overflow: 'hidden' }}>
+                    <Box sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.default' }}>
+                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, textTransform: 'uppercase' }}>
+                        Takımlar ({filteredTeams.length})
+                      </Typography>
+                    </Box>
+                    {filteredTeams.length === 0 ? (
+                      <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', display: 'block', py: 4 }}>
+                        Filtreye uygun takım bulunamadı.
+                      </Typography>
+                    ) : (
+                      <List disablePadding sx={{ maxHeight: '65vh', overflowY: 'auto' }}>
+                        {filteredTeams.map((team, idx) => {
+                          const tMembers = allMembers.filter((m) => m.team_id === team.id);
+                          const isgOk = tMembers.filter((m) => m.isg_status).length;
+                          const isSelected = team.id === selectedTeamId;
+                          const hasPending = pendingTeamIds.has(team.id);
 
-                        return (
-                          <li key={team.id}>
-                            <button
-                              type="button"
+                          return (
+                            <ListItemButton
+                              key={team.id}
+                              selected={isSelected}
+                              divider={idx < filteredTeams.length - 1}
                               onClick={() => setSelectedTeamId(team.id)}
-                              className={`w-full text-left px-4 py-3 transition-colors cursor-pointer ${
-                                isSelected
-                                  ? 'bg-sky-50/80 border-l-4 border-sky-600 dark:bg-sky-950/40 dark:border-sky-400'
-                                  : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
-                              }`}
+                              sx={{
+                                py: 1.25,
+                                px: 2,
+                                borderLeft: 3,
+                                borderLeftColor: isSelected ? 'primary.main' : 'transparent',
+                                display: 'block',
+                              }}
                             >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                              <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                                <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>
                                   {team.name}
-                                </span>
+                                </Typography>
                                 <TeamStatusBadge status={team.status} />
-                              </div>
-                              <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                                <span className="truncate">{team.category || 'Kategori belirtilmemiş'}</span>
-                                <span className="shrink-0">
-                                  {tMembers.length} üye • İSG {isgOk}/{tMembers.length}
-                                </span>
-                              </div>
-                              {hasPending && (
-                                <span className="mt-1.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-900/60 dark:text-amber-300">
-                                  Onay bekleyen talep var
-                                </span>
-                              )}
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-
-                {/* Sağ: Seçili Takım Detayı ve Üye CRUD */}
-                <div className="lg:col-span-8 space-y-4">
-                  {selectedTeam ? (
-                    <>
-                      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            {isEditingTeamName ? (
-                              <div className="space-y-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <input
-                                    type="text"
-                                    autoFocus
-                                    disabled={savingInlineName}
-                                    value={inlineTeamName}
-                                    onChange={(e) => {
-                                      setInlineTeamName(e.target.value);
-                                      if (inlineNameError) setInlineNameError(null);
-                                    }}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter') {
-                                        e.preventDefault();
-                                        void confirmAdminInlineRename();
-                                      } else if (e.key === 'Escape') {
-                                        e.preventDefault();
-                                        setIsEditingTeamName(false);
-                                        setInlineNameError(null);
-                                      }
-                                    }}
-                                    aria-label="Takım adını düzenle"
-                                    className={`rounded-lg border bg-white px-2.5 py-1 text-base font-bold text-slate-900 focus:outline-none focus:ring-1 dark:bg-slate-950 dark:text-white ${
-                                      inlineNameError
-                                        ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500'
-                                        : 'border-sky-400 focus:border-sky-500 focus:ring-sky-500 dark:border-sky-600'
-                                    }`}
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={savingInlineName}
-                                    onClick={() => void confirmAdminInlineRename()}
-                                    title="Onayla"
-                                    aria-label="Takım adını onayla"
-                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
-                                  >
-                                    <Check className="h-4 w-4" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={savingInlineName}
-                                    onClick={() => {
-                                      setIsEditingTeamName(false);
-                                      setInlineNameError(null);
-                                    }}
-                                    title="Vazgeç"
-                                    aria-label="Düzenlemeden vazgeç"
-                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer"
-                                  >
-                                    <X className="h-4 w-4" />
-                                  </button>
-                                  <TeamStatusBadge status={selectedTeam.status} />
-                                </div>
-                                {inlineNameError && (
-                                  <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                                    {inlineNameError}
-                                  </p>
-                                )}
-                              </div>
-                            ) : (
-                              <div className="flex flex-wrap items-center gap-2">
-                                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                                  {selectedTeam.name}
-                                </h2>
-                                <button
-                                  type="button"
-                                  onClick={startAdminInlineRename}
-                                  title="Takım adını düzenle"
-                                  aria-label="Takım adını düzenle"
-                                  className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                              </Stack>
+                              <Stack
+                                direction="row"
+                                spacing={1}
+                                sx={{ justifyContent: 'space-between', alignItems: 'center', mt: 0.5 }}
+                              >
+                                <Typography variant="caption" color="text.secondary" noWrap>
+                                  {team.category || 'Kategori belirtilmemiş'}
+                                </Typography>
+                                <Typography
+                                  variant="caption"
+                                  color="text.secondary"
+                                  sx={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}
                                 >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                                <TeamStatusBadge status={selectedTeam.status} />
-                              </div>
-                            )}
-                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                              {selectedTeam.category || 'Kategori belirtilmemiş'}
-                              {selectedTeam.drive_file_name && ` • Drive: ${selectedTeam.drive_file_name}`}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setTeamModal({ mode: 'edit', team: selectedTeam })}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                              Düzenle
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget({ kind: 'team', team: selectedTeam })}
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/50 cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              Sil
-                            </button>
-                          </div>
-                        </div>
+                                  {tMembers.length} üye • İSG {isgOk}/{tMembers.length}
+                                </Typography>
+                              </Stack>
+                              {hasPending && (
+                                <Chip
+                                  label="Onay bekleyen talep var"
+                                  color="warning"
+                                  variant="outlined"
+                                  size="small"
+                                  sx={{ mt: 0.75, height: 20, fontSize: '0.68rem' }}
+                                />
+                              )}
+                            </ListItemButton>
+                          );
+                        })}
+                      </List>
+                    )}
+                  </Paper>
 
-                        {selectedTeam.contact_note && (
-                          <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
-                            <span className="font-semibold">İletişim / Durum Notu:</span> {selectedTeam.contact_note}
-                          </p>
-                        )}
-                      </div>
+                  {/* Sağ: Seçili Takım Detayı ve Üye CRUD */}
+                  <Stack spacing={2}>
+                    {selectedTeam ? (
+                      <>
+                        <Paper sx={{ p: 2.5 }}>
+                          <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2 }}>
+                            <Box sx={{ minWidth: 0 }}>
+                              {isEditingTeamName ? (
+                                <Stack spacing={0.5}>
+                                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                                    <TextField
+                                      autoFocus
+                                      size="small"
+                                      disabled={savingInlineName}
+                                      error={Boolean(inlineNameError)}
+                                      value={inlineTeamName}
+                                      onChange={(e) => {
+                                        setInlineTeamName(e.target.value);
+                                        if (inlineNameError) setInlineNameError(null);
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          void confirmAdminInlineRename();
+                                        } else if (e.key === 'Escape') {
+                                          e.preventDefault();
+                                          setIsEditingTeamName(false);
+                                          setInlineNameError(null);
+                                        }
+                                      }}
+                                      slotProps={{ htmlInput: { 'aria-label': 'Takım adını düzenle' } }}
+                                    />
+                                    <Tooltip title="Onayla">
+                                      <IconButton
+                                        size="small"
+                                        color="success"
+                                        disabled={savingInlineName}
+                                        onClick={() => void confirmAdminInlineRename()}
+                                        aria-label="Takım adını onayla"
+                                        sx={{ border: 1, borderColor: 'success.main' }}
+                                      >
+                                        <CheckIcon fontSize="small" />
+                                      </IconButton>
+                                    </Tooltip>
+                                    <Tooltip title="Vazgeç">
+                                      <IconButton
+                                        size="small"
+                                        disabled={savingInlineName}
+                                        onClick={() => {
+                                          setIsEditingTeamName(false);
+                                          setInlineNameError(null);
+                                        }}
+                                        aria-label="Düzenlemeden vazgeç"
+                                        sx={{ border: 1, borderColor: 'divider' }}
+                                      >
+                                        <CloseIcon fontSize="small" />
+                                      </IconButton>
+                                    </Tooltip>
+                                    <TeamStatusBadge status={selectedTeam.status} />
+                                  </Stack>
+                                  {inlineNameError && (
+                                    <Typography variant="caption" color="error">
+                                      {inlineNameError}
+                                    </Typography>
+                                  )}
+                                </Stack>
+                              ) : (
+                                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                                  <Typography variant="h6">{selectedTeam.name}</Typography>
+                                  <Tooltip title="Takım adını düzenle">
+                                    <IconButton
+                                      size="small"
+                                      onClick={startAdminInlineRename}
+                                      aria-label="Takım adını düzenle"
+                                    >
+                                      <EditOutlinedIcon fontSize="small" />
+                                    </IconButton>
+                                  </Tooltip>
+                                  <TeamStatusBadge status={selectedTeam.status} />
+                                </Stack>
+                              )}
+                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                                {selectedTeam.category || 'Kategori belirtilmemiş'}
+                                {selectedTeam.drive_file_name && ` • Drive: ${selectedTeam.drive_file_name}`}
+                              </Typography>
+                            </Box>
 
-                      <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-                          <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                            Üyeler ({selectedTeamMembers.length}) • Kaptan ({selectedTeamCaptainCount}/2)
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setMemberModal({ mode: 'create', teamId: selectedTeam.id })}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
+                            <Stack direction="row" spacing={1}>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="inherit"
+                                startIcon={<EditOutlinedIcon fontSize="small" />}
+                                onClick={() => setTeamModal({ mode: 'edit', team: selectedTeam })}
+                                sx={{ borderColor: 'divider' }}
+                              >
+                                Düzenle
+                              </Button>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="error"
+                                startIcon={<DeleteOutlineIcon fontSize="small" />}
+                                onClick={() => setDeleteTarget({ kind: 'team', team: selectedTeam })}
+                              >
+                                Sil
+                              </Button>
+                            </Stack>
+                          </Stack>
+
+                          {selectedTeam.contact_note && (
+                            <Box sx={{ mt: 2, px: 1.75, py: 1, bgcolor: 'background.default', borderRadius: 1 }}>
+                              <Typography variant="caption" color="text.secondary">
+                                <strong>İletişim / Durum Notu:</strong> {selectedTeam.contact_note}
+                              </Typography>
+                            </Box>
+                          )}
+                        </Paper>
+
+                        <TableContainer component={Paper}>
+                          <Stack
+                            direction="row"
+                            sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, px: 2.5, py: 1.75, borderBottom: 1, borderColor: 'divider' }}
                           >
-                            <Plus className="h-3.5 w-3.5" />
-                            Üye Ekle
-                          </button>
-                        </div>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                              Üyeler ({selectedTeamMembers.length}) • Kaptan ({selectedTeamCaptainCount}/2)
+                            </Typography>
+                            <Button
+                              variant="contained"
+                              size="small"
+                              startIcon={<AddIcon fontSize="small" />}
+                              onClick={() => setMemberModal({ mode: 'create', teamId: selectedTeam.id })}
+                            >
+                              Üye Ekle
+                            </Button>
+                          </Stack>
 
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-left text-sm">
-                            <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
-                              <tr>
-                                <th className="px-4 py-3">Ad-Soyad</th>
-                                <th className="px-4 py-3">Görev</th>
-                                <th className="px-4 py-3">İletişim</th>
-                                <th className="px-4 py-3">Öğrenci / Bölüm</th>
-                                {canViewTcNo && <th className="px-4 py-3">T.C. Kimlik No</th>}
-                                <th className="px-4 py-3">İSG Durumu</th>
-                                <th className="px-4 py-3 text-right">İşlem</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                          <Table size="small">
+                            <TableHead>
+                              <TableRow>
+                                <TableCell>Ad-Soyad</TableCell>
+                                <TableCell>Görev</TableCell>
+                                <TableCell>İletişim</TableCell>
+                                <TableCell>Öğrenci / Bölüm</TableCell>
+                                {canViewTcNo && <TableCell>T.C. Kimlik No</TableCell>}
+                                <TableCell>İSG Durumu</TableCell>
+                                <TableCell align="right">İşlem</TableCell>
+                              </TableRow>
+                            </TableHead>
+                            <TableBody>
                               {selectedTeamMembers.map((m) => (
-                                <tr key={m.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                                  <td className="px-4 py-3 font-medium text-slate-900 dark:text-white whitespace-nowrap">
+                                <TableRow key={m.id} hover>
+                                  <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                                     {m.full_name}
-                                  </td>
-                                  <td className="px-4 py-3 whitespace-nowrap">
+                                  </TableCell>
+                                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
                                     <RoleBadge role={m.role} />
-                                  </td>
-                                  <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
-                                    <div className="flex flex-col gap-0.5">
-                                      <div>{m.phone || '—'}</div>
+                                  </TableCell>
+                                  <TableCell>
+                                    <Stack spacing={0.25}>
+                                      <Typography variant="caption" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                                        {m.phone || '—'}
+                                      </Typography>
                                       <MemberEmailCell
                                         email={m.email}
                                         secondaryEmail={m.secondary_email}
                                         muted
                                       />
-                                    </div>
-                                  </td>
-                                  <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
-                                    <div>{m.student_no || '—'}</div>
-                                    <div className="text-slate-400">{m.department || ''}</div>
-                                  </td>
+                                    </Stack>
+                                  </TableCell>
+                                  <TableCell>
+                                    <Typography variant="caption" sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
+                                      {m.student_no || '—'}
+                                    </Typography>
+                                    <Typography variant="caption" color="text.secondary">
+                                      {m.department || ''}
+                                    </Typography>
+                                  </TableCell>
                                   {canViewTcNo && (
-                                    <td className="px-4 py-3 text-xs font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                                      {m.tc_no || '—'}
-                                    </td>
+                                    <TableCell sx={{ fontFamily: 'monospace', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                                      <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'inherit' }}>
+                                        {m.tc_no || '—'}
+                                      </Typography>
+                                    </TableCell>
                                   )}
-                                  <td className="px-4 py-3 whitespace-nowrap">
-                                    <div className="flex items-center gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={() => void handleToggleIsg(m)}
-                                        title="İSG durumunu değiştir"
-                                        className="cursor-pointer"
-                                      >
-                                        <IsgBadge status={m.isg_status} />
-                                      </button>
+                                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                                      <Tooltip title="İSG durumunu değiştir">
+                                        <Box
+                                          component="span"
+                                          onClick={() => void handleToggleIsg(m)}
+                                          sx={{ cursor: 'pointer', display: 'inline-flex' }}
+                                        >
+                                          <IsgBadge status={m.isg_status} />
+                                        </Box>
+                                      </Tooltip>
                                       {m.isg_form_link && (
-                                        <a
+                                        <Link
                                           href={m.isg_form_link}
                                           target="_blank"
                                           rel="noreferrer"
-                                          className="inline-flex items-center gap-0.5 text-xs text-sky-600 hover:underline dark:text-sky-400"
+                                          underline="hover"
+                                          variant="caption"
+                                          sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}
                                         >
-                                          Form <ExternalLink className="h-3 w-3" />
-                                        </a>
+                                          Form <OpenInNewIcon sx={{ fontSize: 13 }} />
+                                        </Link>
                                       )}
-                                    </div>
-                                  </td>
-                                  <td className="px-4 py-3 text-right whitespace-nowrap">
-                                    <div className="inline-flex items-center gap-1">
-                                      <button
-                                        type="button"
+                                    </Stack>
+                                  </TableCell>
+                                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                                    <Tooltip title="Düzenle">
+                                      <IconButton
+                                        size="small"
                                         onClick={() => setMemberModal({ mode: 'edit', member: m })}
-                                        className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
-                                        title="Düzenle"
                                       >
-                                        <Pencil className="h-3.5 w-3.5" />
-                                      </button>
-                                      <button
-                                        type="button"
+                                        <EditOutlinedIcon fontSize="small" />
+                                      </IconButton>
+                                    </Tooltip>
+                                    <Tooltip title="Sil">
+                                      <IconButton
+                                        size="small"
+                                        color="error"
                                         onClick={() =>
                                           setDeleteTarget({
                                             kind: 'member',
@@ -1252,38 +1291,40 @@ export function SuperAdminView() {
                                             teamName: selectedTeam.name,
                                           })
                                         }
-                                        className="rounded p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
-                                        title="Sil"
                                       >
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                      </button>
-                                    </div>
-                                  </td>
-                                </tr>
+                                        <DeleteOutlineIcon fontSize="small" />
+                                      </IconButton>
+                                    </Tooltip>
+                                  </TableCell>
+                                </TableRow>
                               ))}
                               {selectedTeamMembers.length === 0 && (
-                                <tr>
-                                  <td colSpan={canViewTcNo ? 7 : 6} className="px-4 py-8 text-center text-sm text-slate-500">
-                                    Bu takımda henüz üye yok.
-                                  </td>
-                                </tr>
+                                <TableRow>
+                                  <TableCell colSpan={canViewTcNo ? 7 : 6} align="center" sx={{ py: 5 }}>
+                                    <Typography variant="body2" color="text.secondary">
+                                      Bu takımda henüz üye yok.
+                                    </Typography>
+                                  </TableCell>
+                                </TableRow>
                               )}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-                      Detaylarını görmek için soldan bir takım seçin veya yeni takım oluşturun.
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </main>
+                            </TableBody>
+                          </Table>
+                        </TableContainer>
+                      </>
+                    ) : (
+                      <Paper sx={{ p: 6, textAlign: 'center', borderStyle: 'dashed' }}>
+                        <Typography variant="body2" color="text.secondary">
+                          Detaylarını görmek için soldan bir takım seçin veya yeni takım oluşturun.
+                        </Typography>
+                      </Paper>
+                    )}
+                  </Stack>
+                </Box>
+              )}
+            </Stack>
+          )}
+        </Stack>
+      </Box>
 
       <AdminContactFooter />
 
@@ -1442,6 +1483,6 @@ export function SuperAdminView() {
           }
         />
       )}
-    </div>
+    </Box>
   );
 }

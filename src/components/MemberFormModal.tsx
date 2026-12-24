@@ -1,5 +1,29 @@
 import React, { useEffect, useState } from 'react';
-import { X, AlertTriangle, Plus } from 'lucide-react';
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  FormControl,
+  FormControlLabel,
+  IconButton,
+  InputLabel,
+  ListSubheader,
+  MenuItem,
+  Paper,
+  Select,
+  Stack,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import CloseIcon from '@mui/icons-material/Close';
 import { MEMBER_ROLE_GROUPS, type Member, type MemberRole } from '../types/database';
 import { clearDraft, readDraft, writeDraft } from '../lib/draftStorage';
 import { normalizeMemberEmails } from '../lib/emailUtils';
@@ -137,7 +161,6 @@ export function MemberFormModal({
       return;
     }
 
-    // Ana e-posta silinir ama ek e-posta dolu bırakılırsa ek e-posta otomatik olarak ana e-postaya taşınır
     const normalized = normalizeMemberEmails(rawPrimary, rawSecondary);
 
     if (isCaptainSelected) {
@@ -184,241 +207,212 @@ export function MemberFormModal({
     }
   };
 
+  // Build flat MenuItem / ListSubheader array for MUI Select
+  const roleMenuItems: React.ReactNode[] = [];
+  for (const group of MEMBER_ROLE_GROUPS) {
+    roleMenuItems.push(
+      <ListSubheader
+        key={`hdr-${group.label}`}
+        sx={{ fontSize: '0.72rem', fontWeight: 700, lineHeight: '30px', bgcolor: 'background.paper' }}
+      >
+        {group.label}
+      </ListSubheader>,
+    );
+    for (const r of group.roles) {
+      const disabled = r === 'Takım Kaptanı' && existingCaptainCountExcludingSelf >= 2;
+      roleMenuItems.push(
+        <MenuItem key={r} value={r} disabled={disabled} sx={{ fontSize: '0.85rem' }}>
+          {r}
+          {disabled ? ' (Maks. 2 Kaptan Dolu)' : ''}
+        </MenuItem>,
+      );
+    }
+  }
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]">
-      <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900 max-h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">{title}</h2>
-          <button
-            type="button"
-            onClick={handleCancel}
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Dialog open onClose={handleCancel} maxWidth="sm" fullWidth>
+      <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span>{title}</span>
+        <IconButton size="small" onClick={handleCancel} aria-label="Kapat">
+          <CloseIcon fontSize="small" />
+        </IconButton>
+      </DialogTitle>
 
-        <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-4">
-          {error && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
-              {error}
-            </div>
-          )}
+      <Box component="form" onSubmit={handleSubmit}>
+        <DialogContent sx={{ pt: 2.5 }}>
+          <Stack spacing={2}>
+            {error && <Alert severity="error">{error}</Alert>}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Ad-Soyad <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                required
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              />
-            </div>
+            <TextField
+              label="Ad-Soyad"
+              required
+              fullWidth
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+            />
 
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Görev <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as MemberRole)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              >
-                {MEMBER_ROLE_GROUPS.map((group) => (
-                  <optgroup key={group.label} label={group.label}>
-                    {group.roles.map((r) => (
-                      <option
-                        key={r}
-                        value={r}
-                        disabled={r === 'Takım Kaptanı' && existingCaptainCountExcludingSelf >= 2}
-                      >
-                        {r}
-                        {r === 'Takım Kaptanı' && existingCaptainCountExcludingSelf >= 2
-                          ? ' (Maks. 2 Kaptan Dolu)'
-                          : ''}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+            <Box>
+              <FormControl fullWidth size="small" required>
+                <InputLabel id="member-role-select-label">Görev</InputLabel>
+                <Select
+                  labelId="member-role-select-label"
+                  label="Görev"
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as MemberRole)}
+                >
+                  {roleMenuItems}
+                </Select>
+              </FormControl>
 
               {isCaptainSelected && (
-                <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200">
-                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-                  <span>
+                <Alert severity="warning" variant="outlined" sx={{ mt: 1.25, py: 0.5 }}>
+                  <Typography variant="caption">
                     Önerilen: Sadece zorunlu durumlarda Takım Kaptanı atayınız (düzenleme yetkisi verir); diğer
                     durumlarda Üye veya Birim Başkanı seçiniz.
-                  </span>
-                </div>
+                  </Typography>
+                </Alert>
               )}
-            </div>
+            </Box>
 
-            <div className="sm:col-span-2 space-y-2.5">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Ana E-posta (Gmail){' '}
-                  {isCaptainSelected ? (
-                    <span className="text-rose-500">*</span>
-                  ) : (
-                    <span className="font-normal text-slate-400">(Opsiyonel)</span>
-                  )}
-                </label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required={isCaptainSelected && !secondaryEmail.trim()}
-                  placeholder="ornek@gmail.com"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                />
-              </div>
+            <Stack spacing={1.25}>
+              <TextField
+                label={isCaptainSelected ? 'Ana E-posta (Gmail)' : 'Ana E-posta (Gmail — Opsiyonel)'}
+                type="email"
+                fullWidth
+                required={isCaptainSelected && !secondaryEmail.trim()}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="ornek@gmail.com"
+              />
 
               {!showSecondaryEmail ? (
-                <button
-                  type="button"
-                  onClick={() => setShowSecondaryEmail(true)}
-                  className="inline-flex items-center gap-1 rounded-md border border-dashed border-slate-300 px-2.5 py-1 text-xs font-medium text-sky-700 hover:border-sky-400 hover:bg-sky-50 dark:border-slate-700 dark:text-sky-400 dark:hover:border-sky-600 dark:hover:bg-sky-950/40 cursor-pointer transition-colors"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Ek Mail Ekle
-                </button>
+                <Box>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<AddIcon fontSize="small" />}
+                    onClick={() => setShowSecondaryEmail(true)}
+                    sx={{ borderStyle: 'dashed', fontSize: '0.75rem' }}
+                  >
+                    Ek Mail Ekle
+                  </Button>
+                </Box>
               ) : (
-                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                      Ek E-posta <span className="font-normal text-slate-400">(İsteğe bağlı — maks. 2 e-posta)</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSecondaryEmail('');
-                        setShowSecondaryEmail(false);
-                      }}
-                      title="Ek e-postayı kaldır"
-                      aria-label="Ek e-postayı kaldır"
-                      className="inline-flex items-center gap-0.5 rounded p-1 text-xs text-slate-400 hover:bg-slate-200 hover:text-rose-600 dark:hover:bg-slate-800 dark:hover:text-rose-400 cursor-pointer"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <input
+                <Paper sx={{ p: 1.5, bgcolor: 'background.default' }}>
+                  <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                    <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                      Ek E-posta{' '}
+                      <Box component="span" sx={{ fontWeight: 400, color: 'text.secondary' }}>
+                        (İsteğe bağlı — maks. 2 e-posta)
+                      </Box>
+                    </Typography>
+                    <Tooltip title="Ek e-postayı kaldır">
+                      <IconButton
+                        size="small"
+                        onClick={() => {
+                          setSecondaryEmail('');
+                          setShowSecondaryEmail(false);
+                        }}
+                        aria-label="Ek e-postayı kaldır"
+                      >
+                        <CloseIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </Stack>
+                  <TextField
                     type="email"
+                    fullWidth
                     value={secondaryEmail}
                     onChange={(e) => setSecondaryEmail(e.target.value)}
                     placeholder="ikinci.hesap@gmail.com"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                    helperText="Kullanıcı her iki Google hesabıyla da aynı üye profili olarak giriş yapabilir."
                   />
-                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    Kullanıcı her iki Google hesabıyla da aynı üye profili olarak giriş yapabilir.
-                  </p>
-                </div>
+                </Paper>
               )}
-            </div>
+            </Stack>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Telefon</label>
-              <input
-                type="text"
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField
+                label="Telefon"
+                fullWidth
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="05XX XXX XX XX"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                slotProps={{ htmlInput: { style: { fontVariantNumeric: 'tabular-nums' } } }}
               />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Öğrenci No</label>
-              <input
-                type="text"
+              <TextField
+                label="Öğrenci No"
+                fullWidth
                 value={studentNo}
                 onChange={(e) => setStudentNo(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                slotProps={{ htmlInput: { style: { fontVariantNumeric: 'tabular-nums' } } }}
               />
-            </div>
+            </Stack>
 
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Bölüm</label>
-              <input
-                type="text"
-                value={department}
-                onChange={(e) => setDepartment(e.target.value)}
-                placeholder="Mekatronik Mühendisliği"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              />
-            </div>
+            <TextField
+              label="Bölüm"
+              fullWidth
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+              placeholder="Mekatronik Mühendisliği"
+            />
 
             {canEditTcNo && (
-              <div className="sm:col-span-2 border-t border-slate-200 pt-3 dark:border-slate-800">
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  T.C. Kimlik No (Opsiyonel — Yalnızca Kurucu &amp; Tam Yetkili)
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={11}
+              <>
+                <Divider />
+                <TextField
+                  label="T.C. Kimlik No (Opsiyonel — Yalnızca Kurucu & Tam Yetkili)"
+                  fullWidth
                   value={tcNo}
                   onChange={(e) => setTcNo(e.target.value.replace(/\D/g, '').slice(0, 11))}
                   placeholder="11 haneli T.C. Kimlik No (isteğe bağlı)"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                  helperText="Gizli tutulur; kaptanlar ve üyeler göremez, PDF çıktılarında yer almaz."
+                  slotProps={{
+                    htmlInput: {
+                      inputMode: 'numeric',
+                      maxLength: 11,
+                      style: { fontFamily: 'monospace', fontVariantNumeric: 'tabular-nums' },
+                    },
+                  }}
                 />
-                <p className="mt-1 text-[11px] text-slate-400">
-                  Gizli tutulur; kaptanlar ve üyeler göremez, PDF çıktılarında yer almaz.
-                </p>
-              </div>
+              </>
             )}
 
             {canEditIsg && (
               <>
-                <div className="sm:col-span-2 border-t border-slate-200 pt-3 dark:border-slate-800">
-                  <label className="inline-flex items-center gap-2.5 text-sm font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
+                <Divider />
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      size="small"
                       checked={isgStatus}
                       onChange={(e) => setIsgStatus(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
                     />
-                    İSG Durumu Tamamlandı
-                  </label>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    İSG Form Linki
-                  </label>
-                  <input
-                    type="url"
-                    value={isgFormLink}
-                    onChange={(e) => setIsgFormLink(e.target.value)}
-                    placeholder="https://drive.google.com/..."
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                  />
-                </div>
+                  }
+                  label={<Typography variant="body2">İSG Durumu Tamamlandı</Typography>}
+                />
+                <TextField
+                  label="İSG Form Linki"
+                  type="url"
+                  fullWidth
+                  value={isgFormLink}
+                  onChange={(e) => setIsgFormLink(e.target.value)}
+                  placeholder="https://drive.google.com/..."
+                />
               </>
             )}
-          </div>
+          </Stack>
+        </DialogContent>
 
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              İptal
-            </button>
-            <button
-              type="submit"
-              disabled={saving || captainLimitReached}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
-            >
-              {saving ? 'Kaydediliyor...' : 'Kaydet'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <DialogActions>
+          <Button variant="outlined" color="inherit" onClick={handleCancel}>
+            İptal
+          </Button>
+          <Button type="submit" variant="contained" disabled={saving || captainLimitReached}>
+            {saving ? 'Kaydediliyor...' : 'Kaydet'}
+          </Button>
+        </DialogActions>
+      </Box>
+    </Dialog>
   );
 }

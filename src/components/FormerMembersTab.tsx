@@ -1,5 +1,25 @@
 import { useMemo, useState } from 'react';
-import { Archive, FileSpreadsheet, Search } from 'lucide-react';
+import {
+  Box,
+  Button,
+  FormControl,
+  InputAdornment,
+  MenuItem,
+  Paper,
+  Select,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material';
+import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
+import SearchIcon from '@mui/icons-material/Search';
+import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import { downloadFormerMembersExcel } from '../lib/exportExcel';
 import { useToast } from '../contexts/ToastContext';
 import type { FormerMember } from '../types/database';
@@ -56,7 +76,7 @@ export function FormerMembersTab({
         fm.role.toLocaleLowerCase('tr').includes(q)
       );
     });
-  }, [formerMembers, search, teamFilter]);
+  }, [formerMembers, search, teamFilter, canViewTcNo]);
 
   const handleDownloadExcel = () => {
     if (!canExport) return;
@@ -69,131 +89,142 @@ export function FormerMembersTab({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Archive className="h-4 w-4 text-slate-500" />
-            Eski Üyeler Arşivi ({formerMembers.length})
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+    <Stack spacing={2.5}>
+      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
+        <Box>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <ArchiveOutlinedIcon fontSize="small" color="action" />
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+              Eski Üyeler Arşivi ({formerMembers.length})
+            </Typography>
+          </Stack>
+          <Typography variant="caption" color="text.secondary">
             Takımlardan ayrılan veya çıkarılan üyeler kronolojik olarak arşivlenir. Yalnızca Süper Admin görebilir.
-          </p>
-        </div>
+          </Typography>
+        </Box>
 
         {canExport && (
-          <button
-            type="button"
+          <Button
+            variant="outlined"
+            color="success"
+            size="small"
+            startIcon={<TableChartOutlinedIcon fontSize="small" />}
             onClick={handleDownloadExcel}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60 cursor-pointer"
           >
-            <FileSpreadsheet className="h-4 w-4" />
             Excel İndir (eski_uyeler_tumdonem.xlsx)
-          </button>
+          </Button>
         )}
-      </div>
+      </Stack>
 
-      {/* Arama & Takım Filtresi */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="sm:col-span-2 relative">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={
-              canViewTcNo
-                ? 'Ad-Soyad, T.C., öğrenci no, bölüm, e-posta veya takım ara...'
-                : 'Ad-Soyad, öğrenci no, bölüm, e-posta veya takım ara...'
-            }
-            className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-          />
-        </div>
-        <select
-          value={teamFilter}
-          onChange={(e) => setTeamFilter(e.target.value)}
-          aria-label="Takım Filtresi"
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-        >
-          <option value="ALL">Tüm Takımlar ({formerMembers.length})</option>
-          {teamNames.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </div>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+        <TextField
+          fullWidth
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={
+            canViewTcNo
+              ? 'Ad-Soyad, T.C., öğrenci no, bölüm, e-posta veya takım ara...'
+              : 'Ad-Soyad, öğrenci no, bölüm, e-posta veya takım ara...'
+          }
+          slotProps={{
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" color="action" />
+                </InputAdornment>
+              ),
+            },
+          }}
+        />
+        <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 240 } }}>
+          <Select
+            value={teamFilter}
+            onChange={(e) => setTeamFilter(e.target.value)}
+            inputProps={{ 'aria-label': 'Takım Filtresi' }}
+          >
+            <MenuItem value="ALL">Tüm Takımlar ({formerMembers.length})</MenuItem>
+            {teamNames.map((name) => (
+              <MenuItem key={name} value={name}>
+                {name}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      </Stack>
 
-      <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
-              <tr>
-                <th className="px-4 py-3">Ad-Soyad</th>
-                {canViewTcNo && <th className="px-4 py-3">T.C. Kimlik No</th>}
-                <th className="px-4 py-3">Takım / Görev</th>
-                <th className="px-4 py-3">İletişim</th>
-                <th className="px-4 py-3">Öğrenci No / Bölüm</th>
-                <th className="px-4 py-3">İSG</th>
-                <th className="px-4 py-3">Başlangıç / Ayrılış</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {filtered.map((fm) => (
-                <tr key={fm.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                  <td className="px-4 py-3 font-medium text-slate-900 dark:text-white whitespace-nowrap">
-                    {fm.full_name}
-                  </td>
-                  {canViewTcNo && (
-                    <td className="px-4 py-3 text-xs font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
+      <TableContainer component={Paper}>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>Ad-Soyad</TableCell>
+              {canViewTcNo && <TableCell>T.C. Kimlik No</TableCell>}
+              <TableCell>Takım / Görev</TableCell>
+              <TableCell>İletişim</TableCell>
+              <TableCell>Öğrenci No / Bölüm</TableCell>
+              <TableCell>İSG</TableCell>
+              <TableCell>Başlangıç / Ayrılış</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {filtered.map((fm) => (
+              <TableRow key={fm.id} hover>
+                <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{fm.full_name}</TableCell>
+                {canViewTcNo && (
+                  <TableCell sx={{ fontFamily: 'monospace', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'inherit' }}>
                       {fm.tc_no || '—'}
-                    </td>
-                  )}
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <div className="font-medium text-xs text-slate-800 dark:text-slate-200 mb-1">
-                      {fm.team_name}
-                    </div>
-                    <RoleBadge role={fm.role} />
-                  </td>
-                  <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
-                    <div className="flex flex-col gap-0.5">
-                      <div>{fm.phone || '—'}</div>
-                      <MemberEmailCell email={fm.email} secondaryEmail={fm.secondary_email} muted />
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
-                    <div>{fm.student_no || '—'}</div>
-                    <div className="text-slate-400">{fm.department || ''}</div>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <IsgBadge status={fm.isg_status} />
-                  </td>
-                  <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                    <div>
-                      <span className="text-slate-400">Başlangıç:</span> {formatDate(fm.joined_at)}
-                    </div>
-                    <div>
-                      <span className="text-slate-400">Ayrılış:</span>{' '}
-                      <span className="font-medium text-slate-800 dark:text-slate-200">
-                        {formatDate(fm.left_at)}
-                      </span>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {filtered.length === 0 && (
-                <tr>
-                  <td colSpan={canViewTcNo ? 7 : 6} className="px-4 py-10 text-center text-sm text-slate-500">
+                    </Typography>
+                  </TableCell>
+                )}
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                  <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}>
+                    {fm.team_name}
+                  </Typography>
+                  <RoleBadge role={fm.role} />
+                </TableCell>
+                <TableCell>
+                  <Stack spacing={0.25}>
+                    <Typography variant="caption" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                      {fm.phone || '—'}
+                    </Typography>
+                    <MemberEmailCell email={fm.email} secondaryEmail={fm.secondary_email} muted />
+                  </Stack>
+                </TableCell>
+                <TableCell>
+                  <Typography variant="caption" sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
+                    {fm.student_no || '—'}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {fm.department || ''}
+                  </Typography>
+                </TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                  <IsgBadge status={fm.isg_status} />
+                </TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                    Başlangıç: {formatDate(fm.joined_at)}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                    Ayrılış: <Box component="strong" sx={{ color: 'text.primary' }}>{formatDate(fm.left_at)}</Box>
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            ))}
+            {filtered.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={canViewTcNo ? 7 : 6} align="center" sx={{ py: 5 }}>
+                  <Typography variant="body2" color="text.secondary">
                     {formerMembers.length === 0
                       ? 'Henüz arşivlenmiş eski üye kaydı bulunmuyor.'
                       : 'Arama kriterlerine uygun eski üye bulunamadı.'}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Stack>
   );
 }

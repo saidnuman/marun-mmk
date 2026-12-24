@@ -1,5 +1,23 @@
 import { useState } from 'react';
-import { Check, CheckCheck, X, XCircle, ArrowRight, MessageSquareText } from 'lucide-react';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  Paper,
+  Stack,
+  Typography,
+} from '@mui/material';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
+import CheckIcon from '@mui/icons-material/Check';
+import CloseIcon from '@mui/icons-material/Close';
+import DoneAllIcon from '@mui/icons-material/DoneAll';
+import SpeakerNotesOutlinedIcon from '@mui/icons-material/SpeakerNotesOutlined';
 import { approveChangeRequestItems } from '../lib/api';
 import { useToast } from '../contexts/ToastContext';
 import type { ChangeRequest, ChangeRequestItem } from '../types/database';
@@ -87,224 +105,268 @@ export function ChangeRequestDiffModal({ request, onClose, onResolved }: ChangeR
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]">
-      <div className="w-full max-w-2xl rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900 max-h-[90vh] flex flex-col">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+    <>
+      <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
+          <Box>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
               Değişiklik İnceleme — {request.team?.name || 'Takım'}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
               Gönderen: {request.submitted_by_name} ({request.submitted_by_email}) •{' '}
               {new Date(request.created_at).toLocaleString('tr-TR')}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+            </Typography>
+          </Box>
+          <IconButton size="small" onClick={onClose} aria-label="Kapat">
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
 
         {pendingItems.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-800 dark:bg-slate-900/60">
-            <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+          <Box
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1.5,
+              px: 3,
+              py: 1.5,
+              bgcolor: 'background.default',
+              borderBottom: 1,
+              borderColor: 'divider',
+            }}
+          >
+            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
               Bekleyen {pendingItems.length} / {items.length} değişiklik kalemi
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
+            </Typography>
+            <Stack direction="row" spacing={1}>
+              <Button
+                size="small"
+                variant="outlined"
+                color="error"
                 disabled={busyId !== null}
+                startIcon={<CancelOutlinedIcon fontSize="small" />}
                 onClick={() => setPendingBatchDecision('rejected')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300 dark:hover:bg-rose-950/50 cursor-pointer"
               >
-                <XCircle className="h-3.5 w-3.5" />
                 Tümünü Reddet
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                size="small"
+                variant="contained"
+                color="success"
                 disabled={busyId !== null}
+                startIcon={<DoneAllIcon fontSize="small" />}
                 onClick={() => setPendingBatchDecision('approved')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
               >
-                <CheckCheck className="h-3.5 w-3.5" />
                 Tümünü Onayla
-              </button>
-            </div>
-          </div>
+              </Button>
+            </Stack>
+          </Box>
         )}
 
-        <div className="overflow-y-auto p-5 space-y-3">
-          {request.submission_note && (
-            <div className="rounded-lg border border-sky-200 bg-sky-50/80 px-4 py-3 text-xs text-sky-900 dark:border-sky-800/80 dark:bg-sky-950/40 dark:text-sky-200">
-              <div className="flex items-center gap-1.5 font-semibold text-sky-800 dark:text-sky-300 mb-1">
-                <MessageSquareText className="h-3.5 w-3.5 shrink-0" />
-                Kaptan Açıklama Notu
-              </div>
-              <p className="whitespace-pre-wrap leading-relaxed">{request.submission_note}</p>
-            </div>
-          )}
-
-          {error && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
-              {error}
-            </div>
-          )}
-
-          {items.map((item) => {
-            const isPending = item.item_status === 'pending';
-            const badge =
-              item.entity_type === 'team'
-                ? 'Takım Bilgisi Güncelleme'
-                : item.action_type === 'create'
-                  ? '+ Eklenen Üye'
-                  : item.action_type === 'delete'
-                    ? '- Silinen Üye'
-                    : 'Üye Bilgisi Güncelleme';
-
-            const badgeCls =
-              item.action_type === 'create'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
-                : item.action_type === 'delete'
-                  ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800'
-                  : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800';
-
-            const diffs = item.action_type === 'update' ? getChangedFields(item) : [];
-
-            return (
-              <div
-                key={item.id}
-                className={`rounded-lg border p-4 ${
-                  item.item_status === 'approved'
-                    ? 'border-emerald-200 bg-emerald-50/30 dark:border-emerald-900/60 dark:bg-emerald-950/15'
-                    : item.item_status === 'rejected'
-                      ? 'border-rose-200 bg-rose-50/30 dark:border-rose-900/60 dark:bg-rose-950/15'
-                      : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950/40'
-                }`}
+        <DialogContent sx={{ pt: 2.5 }}>
+          <Stack spacing={2}>
+            {request.submission_note && (
+              <Alert
+                severity="info"
+                variant="outlined"
+                icon={<SpeakerNotesOutlinedIcon fontSize="small" />}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                  <div className="flex items-center gap-2">
-                    <span className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-semibold ${badgeCls}`}>
-                      {badge}
-                    </span>
-                    {item.entity_type === 'member' && item.action_type === 'update' && (
-                      <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                        {formatVal(item.before_data?.full_name)}
-                      </span>
+                <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', mb: 0.25 }}>
+                  Kaptan Açıklama Notu
+                </Typography>
+                <Typography variant="caption" sx={{ whiteSpace: 'pre-wrap' }}>
+                  {request.submission_note}
+                </Typography>
+              </Alert>
+            )}
+
+            {error && <Alert severity="error">{error}</Alert>}
+
+            {items.map((item) => {
+              const isPending = item.item_status === 'pending';
+              const badge =
+                item.entity_type === 'team'
+                  ? 'Takım Bilgisi Güncelleme'
+                  : item.action_type === 'create'
+                    ? '+ Eklenen Üye'
+                    : item.action_type === 'delete'
+                      ? '- Silinen Üye'
+                      : 'Üye Bilgisi Güncelleme';
+
+              const chipColor =
+                item.action_type === 'create'
+                  ? 'success'
+                  : item.action_type === 'delete'
+                    ? 'error'
+                    : 'warning';
+
+              const diffs = item.action_type === 'update' ? getChangedFields(item) : [];
+
+              return (
+                <Paper
+                  key={item.id}
+                  sx={{
+                    p: 2,
+                    borderColor:
+                      item.item_status === 'approved'
+                        ? 'success.main'
+                        : item.item_status === 'rejected'
+                          ? 'error.main'
+                          : 'divider',
+                  }}
+                >
+                  <Stack
+                    direction="row"
+                    sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 1.5 }}
+                  >
+                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                      <Chip label={badge} color={chipColor} variant="outlined" />
+                      {item.entity_type === 'member' && item.action_type === 'update' && (
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          {formatVal(item.before_data?.full_name)}
+                        </Typography>
+                      )}
+                    </Stack>
+
+                    {isPending ? (
+                      <Stack direction="row" spacing={1}>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="error"
+                          disabled={busyId !== null}
+                          startIcon={<CloseIcon fontSize="small" />}
+                          onClick={() =>
+                            void handleDecision([{ item_id: item.id, decision: 'rejected' }], item.id)
+                          }
+                        >
+                          Reddet
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          color="success"
+                          disabled={busyId !== null}
+                          startIcon={<CheckIcon fontSize="small" />}
+                          onClick={() =>
+                            void handleDecision([{ item_id: item.id, decision: 'approved' }], item.id)
+                          }
+                        >
+                          Onayla
+                        </Button>
+                      </Stack>
+                    ) : (
+                      <Chip
+                        label={item.item_status === 'approved' ? 'Onaylandı' : 'Reddedildi'}
+                        color={item.item_status === 'approved' ? 'success' : 'error'}
+                        size="small"
+                      />
                     )}
-                  </div>
+                  </Stack>
 
-                  {isPending ? (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={busyId !== null}
-                        onClick={() =>
-                          void handleDecision([{ item_id: item.id, decision: 'rejected' }], item.id)
-                        }
-                        className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/60 cursor-pointer"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        Reddet
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId !== null}
-                        onClick={() =>
-                          void handleDecision([{ item_id: item.id, decision: 'approved' }], item.id)
-                        }
-                        className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        Onayla
-                      </button>
-                    </div>
-                  ) : (
-                    <span
-                      className={`text-xs font-semibold ${
-                        item.item_status === 'approved'
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
+                  {item.action_type === 'create' && item.after_data && (
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                        gap: 0.75,
+                      }}
                     >
-                      {item.item_status === 'approved' ? 'Onaylandı' : 'Reddedildi'}
-                    </span>
+                      {Object.entries(item.after_data).map(([k, v]) => (
+                        <Typography key={k} variant="caption" color="text.secondary">
+                          {FIELD_LABELS[k] ?? k}:{' '}
+                          <Box component="span" sx={{ fontWeight: 600, color: 'success.main' }}>
+                            {formatVal(v)}
+                          </Box>
+                        </Typography>
+                      ))}
+                    </Box>
                   )}
-                </div>
 
-                {item.action_type === 'create' && item.after_data && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-700 dark:text-slate-300">
-                    {Object.entries(item.after_data).map(([k, v]) => (
-                      <div key={k}>
-                        <span className="text-slate-500 dark:text-slate-400">{FIELD_LABELS[k] ?? k}:</span>{' '}
-                        <span className="font-medium text-emerald-700 dark:text-emerald-300">{formatVal(v)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                  {item.action_type === 'delete' && item.before_data && (
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                        gap: 0.75,
+                      }}
+                    >
+                      {Object.entries(item.before_data).map(([k, v]) => (
+                        <Typography key={k} variant="caption" color="text.secondary">
+                          {FIELD_LABELS[k] ?? k}:{' '}
+                          <Box
+                            component="span"
+                            sx={{ textDecoration: 'line-through', color: 'error.main' }}
+                          >
+                            {formatVal(v)}
+                          </Box>
+                        </Typography>
+                      ))}
+                    </Box>
+                  )}
 
-                {item.action_type === 'delete' && item.before_data && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-700 dark:text-slate-300">
-                    {Object.entries(item.before_data).map(([k, v]) => (
-                      <div key={k}>
-                        <span className="text-slate-500 dark:text-slate-400">{FIELD_LABELS[k] ?? k}:</span>{' '}
-                        <span className="line-through text-rose-700 dark:text-rose-300">{formatVal(v)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                  {item.action_type === 'update' && (
+                    <Stack spacing={0.75}>
+                      {diffs.map((d) => {
+                        const isAdded = d.before === '—' && d.after !== '—';
+                        const isRemoved = d.before !== '—' && d.after === '—';
+                        const label = FIELD_LABELS[d.key] ?? d.key;
 
-                {item.action_type === 'update' && (
-                  <div className="space-y-1.5 text-xs">
-                    {diffs.map((d) => {
-                      const isAdded = d.before === '—' && d.after !== '—';
-                      const isRemoved = d.before !== '—' && d.after === '—';
-                      const label = FIELD_LABELS[d.key] ?? d.key;
+                        if (d.key === 'secondary_email' && isAdded) {
+                          return (
+                            <Stack key={d.key} direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                              <Chip label="+ Ek E-posta eklendi" color="success" variant="outlined" sx={{ height: 20 }} />
+                              <Typography variant="caption" color="success.main" sx={{ fontWeight: 600 }}>
+                                {d.after}
+                              </Typography>
+                            </Stack>
+                          );
+                        }
 
-                      if (d.key === 'secondary_email' && isAdded) {
+                        if (d.key === 'secondary_email' && isRemoved) {
+                          return (
+                            <Stack key={d.key} direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                              <Chip label="− Ek E-posta kaldırıldı" color="error" variant="outlined" sx={{ height: 20 }} />
+                              <Typography variant="caption" color="error.main" sx={{ textDecoration: 'line-through' }}>
+                                {d.before}
+                              </Typography>
+                            </Stack>
+                          );
+                        }
+
                         return (
-                          <div key={d.key} className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              + Ek E-posta eklendi:
-                            </span>
-                            <span className="font-medium text-emerald-700 dark:text-emerald-300">{d.after}</span>
-                          </div>
+                          <Stack key={d.key} direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                              {label}:
+                            </Typography>
+                            <Typography
+                              variant="caption"
+                              color="error.main"
+                              sx={{ textDecoration: 'line-through', px: 0.75, py: 0.2, bgcolor: 'action.hover', borderRadius: 0.75 }}
+                            >
+                              {d.before}
+                            </Typography>
+                            <ArrowForwardIcon sx={{ fontSize: 13, color: 'text.disabled' }} />
+                            <Typography
+                              variant="caption"
+                              color="success.main"
+                              sx={{ fontWeight: 600, px: 0.75, py: 0.2, bgcolor: 'action.hover', borderRadius: 0.75 }}
+                            >
+                              {d.after}
+                            </Typography>
+                          </Stack>
                         );
-                      }
-
-                      if (d.key === 'secondary_email' && isRemoved) {
-                        return (
-                          <div key={d.key} className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded bg-rose-50 px-1.5 py-0.5 font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                              − Ek E-posta kaldırıldı:
-                            </span>
-                            <span className="line-through text-rose-700 dark:text-rose-300">{d.before}</span>
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <div key={d.key} className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-medium text-slate-600 dark:text-slate-400">{label}:</span>
-                          <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-700 line-through dark:bg-rose-950/60 dark:text-rose-300">
-                            {d.before}
-                          </span>
-                          <ArrowRight className="h-3 w-3 text-slate-400 shrink-0" />
-                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                            {d.after}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
+                      })}
+                    </Stack>
+                  )}
+                </Paper>
+              );
+            })}
+          </Stack>
+        </DialogContent>
+      </Dialog>
 
       {pendingBatchDecision && (
         <ConfirmModal
@@ -329,6 +391,6 @@ export function ChangeRequestDiffModal({ request, onClose, onResolved }: ChangeR
           onConfirm={() => executeBatch(pendingBatchDecision)}
         />
       )}
-    </div>
+    </>
   );
 }

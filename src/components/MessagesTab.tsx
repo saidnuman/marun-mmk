@@ -1,25 +1,46 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  Archive,
-  CheckCheck,
-  ChevronDown,
-  ChevronRight,
-  Crown,
-  Eraser,
-  Eye,
-  Inbox,
-  Lock,
-  MessageSquare,
-  MessageSquarePlus,
-  Search,
-  Send,
-  Shield,
-  Trash2,
-  User,
-  Users,
-  X,
-} from 'lucide-react';
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Collapse,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  IconButton,
+  InputAdornment,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  Paper,
+  Stack,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import CleaningServicesOutlinedIcon from '@mui/icons-material/CleaningServicesOutlined';
+import CloseIcon from '@mui/icons-material/Close';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
+import DoneAllIcon from '@mui/icons-material/DoneAll';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
+import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
+import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import MapsUgcOutlinedIcon from '@mui/icons-material/MapsUgcOutlined';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutlined';
+import SearchIcon from '@mui/icons-material/Search';
+import SendIcon from '@mui/icons-material/Send';
+import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
+import WorkspacePremiumOutlinedIcon from '@mui/icons-material/WorkspacePremiumOutlined';
 import {
   PREVIEW_SIMULATED_TOAST,
   clearConversationForMe,
@@ -116,6 +137,7 @@ export function MessagesTab({ realtimeSignal = 0, onUnreadChange }: MessagesTabP
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loadingConvs, setLoadingConvs] = useState(true);
   const [selectedView, setSelectedView] = useState<'reports' | string>('');
+  const [mobileShowChat, setMobileShowChat] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
   // Messages state (keyset pagination: 30 per page)
@@ -246,7 +268,6 @@ export function MessagesTab({ realtimeSignal = 0, onUnreadChange }: MessagesTabP
     }
   }, [selectedView, loadMessagesForSelected]);
 
-  // Refresh active chat messages quietly on realtime signal
   useEffect(() => {
     if (realtimeSignal > 0 && selectedView && selectedView !== 'reports') {
       void loadMessagesForSelected(selectedView, true);
@@ -361,6 +382,7 @@ export function MessagesTab({ realtimeSignal = 0, onUnreadChange }: MessagesTabP
       await founderDeleteConversation(conv.id);
       showToast('Sohbet veritabanından kalıcı olarak silindi.', 'success');
       setSelectedView('');
+      setMobileShowChat(false);
       setMessages([]);
       await loadConversations();
       onUnreadChange?.();
@@ -398,6 +420,7 @@ export function MessagesTab({ realtimeSignal = 0, onUnreadChange }: MessagesTabP
       setNewChatOpen(false);
       await loadConversations();
       setSelectedView(convId);
+      setMobileShowChat(true);
       onUnreadChange?.();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Sohbet başlatılamadı.', 'error');
@@ -437,7 +460,6 @@ export function MessagesTab({ realtimeSignal = 0, onUnreadChange }: MessagesTabP
     }
   };
 
-  // Birleşik Yetki (Union) uyumlu, karmaşık olmayan gruplu sohbet listesi (Bölüm 3E)
   const sidebarGroups = useMemo<SidebarGroup[]>(() => {
     const active = conversations.filter((c) => !c.is_archived);
     const archived = conversations.filter((c) => c.is_archived);
@@ -469,7 +491,6 @@ export function MessagesTab({ realtimeSignal = 0, onUnreadChange }: MessagesTabP
       },
     ];
 
-    // Boş gruplar sol menüyü kalabalık etmez
     return groups.filter((g) => g.items.length > 0);
   }, [conversations]);
 
@@ -511,198 +532,279 @@ export function MessagesTab({ realtimeSignal = 0, onUnreadChange }: MessagesTabP
 
   if (isBlockedInPreview) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-10 text-center shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <Lock className="mx-auto h-8 w-8 text-slate-400 mb-3" />
-        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+      <Paper sx={{ p: 5, textAlign: 'center' }}>
+        <LockOutlinedIcon sx={{ fontSize: 36, color: 'text.disabled', mb: 1.5 }} />
+        <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
           Önizleme Modunda Mesaj Kutusu Gizlidir
-        </h3>
-        <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+        </Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75, maxWidth: 440, mx: 'auto' }}>
           Kişisel mesajlaşma gizliliği gereği, Gözüyle Gör modunda başka bir kullanıcının mesaj kutusunu yalnızca
           Kurucu Süper Admin salt-okunur olarak inceleyebilir.
-        </p>
-      </div>
+        </Typography>
+      </Paper>
     );
   }
 
   return (
-    <div className="space-y-3">
+    <Stack spacing={2}>
       {isReadOnlyPreview && (
-        <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200">
-          <Eye className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          <span>
+        <Alert severity="warning" variant="outlined" icon={<VisibilityOutlinedIcon fontSize="small" />}>
+          <Typography variant="caption">
             <strong>Kurucu Salt-Okunur Önizleme:</strong> {previewTarget?.fullName} kullanıcısının mesaj kutusunu
             inceliyorsunuz. Mesaj gönderme, okundu işaretleme ve temizleme devre dışıdır.
-          </span>
-        </div>
+          </Typography>
+        </Alert>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch min-h-[540px]">
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', lg: '340px 1fr' },
+          gap: 2,
+          minHeight: 540,
+        }}
+      >
         {/* Sol: Gruplu Sohbet Listesi */}
-        <aside className="lg:col-span-4 flex flex-col rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden max-h-[72vh]">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <MessageSquare className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Mesajlar</h2>
-            </div>
+        <Paper
+          sx={{
+            display: { xs: mobileShowChat ? 'none' : 'flex', lg: 'flex' },
+            flexDirection: 'column',
+            overflow: 'hidden',
+            maxHeight: '72vh',
+          }}
+        >
+          <Stack
+            direction="row"
+            sx={{ justifyContent: 'space-between', alignItems: 'center', px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}
+          >
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <ForumOutlinedIcon color="primary" fontSize="small" />
+              <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                Mesajlar
+              </Typography>
+            </Stack>
             {!isReadOnlyPreview && (
-              <button
-                type="button"
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={<MapsUgcOutlinedIcon fontSize="small" />}
                 onClick={() => void openNewChatModal()}
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
               >
-                <MessageSquarePlus className="h-3.5 w-3.5" />
                 Yeni Mesaj
-              </button>
+              </Button>
             )}
-          </div>
+          </Stack>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
+          <Box sx={{ flex: 1, overflowY: 'auto' }}>
             {/* Kurucu Admin Özel Kutu: Hata & Geri Bildirimler */}
             {isEffectiveFounder && (
-              <div className="p-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedView('reports')}
-                  className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left transition-colors cursor-pointer ${
-                    selectedView === 'reports'
-                      ? 'bg-amber-50 border border-amber-300 text-amber-950 dark:bg-amber-950/50 dark:border-amber-700 dark:text-amber-100'
-                      : 'hover:bg-slate-50 text-slate-800 dark:text-slate-200 dark:hover:bg-slate-800/60'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Inbox className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold truncate">Hata &amp; Geri Bildirimler</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        Tek yönlü Kurucu bildirim kutusu
-                      </div>
-                    </div>
-                  </div>
-                  {unreadReportsCount > 0 && (
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white shrink-0">
-                      {unreadReportsCount}
-                    </span>
-                  )}
-                </button>
-              </div>
+              <>
+                <Box sx={{ p: 1 }}>
+                  <ListItemButton
+                    selected={selectedView === 'reports'}
+                    onClick={() => {
+                      setSelectedView('reports');
+                      setMobileShowChat(true);
+                    }}
+                    sx={{
+                      borderRadius: 1,
+                      border: 1,
+                      borderColor: selectedView === 'reports' ? 'warning.main' : 'divider',
+                    }}
+                  >
+                    <ListItemIcon sx={{ minWidth: 34 }}>
+                      <InboxOutlinedIcon color="warning" fontSize="small" />
+                    </ListItemIcon>
+                    <ListItemText
+                      primary={
+                        <Typography variant="caption" noWrap sx={{ fontWeight: 700, display: 'block' }}>
+                          Hata &amp; Geri Bildirimler
+                        </Typography>
+                      }
+                      secondary={
+                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', fontSize: '0.7rem' }}>
+                          Tek yönlü Kurucu bildirim kutusu
+                        </Typography>
+                      }
+                    />
+                    {unreadReportsCount > 0 && (
+                      <Chip
+                        label={unreadReportsCount}
+                        color="error"
+                        size="small"
+                        sx={{ height: 20, minWidth: 20, fontSize: '0.7rem', ml: 1 }}
+                      />
+                    )}
+                  </ListItemButton>
+                </Box>
+                <Divider />
+              </>
             )}
 
             {loadingConvs ? (
-              <div className="p-6 text-center text-xs text-slate-500">Sohbetler yükleniyor...</div>
+              <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', display: 'block', py: 4 }}>
+                Sohbetler yükleniyor...
+              </Typography>
             ) : sidebarGroups.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
-                <p>Henüz aktif bir sohbetiniz yok.</p>
+              <Stack spacing={1} sx={{ alignItems: 'center', py: 4, px: 2 }}>
+                <Typography variant="caption" color="text.secondary">
+                  Henüz aktif bir sohbetiniz yok.
+                </Typography>
                 {!isReadOnlyPreview && (
-                  <button
-                    type="button"
+                  <Button
+                    size="small"
+                    variant="text"
+                    startIcon={<MapsUgcOutlinedIcon fontSize="small" />}
                     onClick={() => void openNewChatModal()}
-                    className="inline-flex items-center gap-1 text-sky-600 hover:underline dark:text-sky-400 font-medium cursor-pointer"
                   >
-                    <MessageSquarePlus className="h-3.5 w-3.5" />
                     Yeni sohbet başlat
-                  </button>
+                  </Button>
                 )}
-              </div>
+              </Stack>
             ) : (
-              sidebarGroups.map((group) => {
-                const isCollapsed = Boolean(collapsedGroups[group.key]);
-                const groupUnread = group.items.reduce((s, c) => s + (c.unread_count || 0), 0);
+              <List disablePadding>
+                {sidebarGroups.map((group) => {
+                  const isCollapsed = Boolean(collapsedGroups[group.key]);
+                  const groupUnread = group.items.reduce((s, c) => s + (c.unread_count || 0), 0);
 
-                return (
-                  <div key={group.key} className="py-1">
-                    <button
-                      type="button"
-                      onClick={() => toggleGroup(group.key)}
-                      className="w-full flex items-center justify-between gap-2 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
-                    >
-                      <span className="inline-flex items-center gap-1">
-                        {isCollapsed ? (
-                          <ChevronRight className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5" />
+                  return (
+                    <Box key={group.key} sx={{ borderBottom: 1, borderColor: 'divider' }}>
+                      <ListItemButton
+                        dense
+                        onClick={() => toggleGroup(group.key)}
+                        sx={{ py: 0.75, px: 1.5, bgcolor: 'background.default' }}
+                      >
+                        <ListItemIcon sx={{ minWidth: 24 }}>
+                          {isCollapsed ? (
+                            <ChevronRightIcon fontSize="small" color="action" />
+                          ) : (
+                            <ExpandMoreIcon fontSize="small" color="action" />
+                          )}
+                        </ListItemIcon>
+                        <ListItemText
+                          primary={
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}
+                            >
+                              {group.label} ({group.items.length})
+                            </Typography>
+                          }
+                        />
+                        {groupUnread > 0 && (
+                          <Chip
+                            label={groupUnread}
+                            color="error"
+                            size="small"
+                            sx={{ height: 18, fontSize: '0.66rem' }}
+                          />
                         )}
-                        {group.label} ({group.items.length})
-                      </span>
-                      {groupUnread > 0 && (
-                        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
-                          {groupUnread}
-                        </span>
-                      )}
-                    </button>
+                      </ListItemButton>
 
-                    {!isCollapsed && (
-                      <ul className="space-y-0.5 px-2 pb-1">
-                        {group.items.map((conv) => {
-                          const isSelected = selectedView === conv.id;
-                          const title = getConversationTitle(conv);
+                      <Collapse in={!isCollapsed} timeout="auto" unmountOnExit>
+                        <List disablePadding>
+                          {group.items.map((conv) => {
+                            const isSelected = selectedView === conv.id;
+                            const title = getConversationTitle(conv);
 
-                          return (
-                            <li key={conv.id}>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedView(conv.id)}
-                                className={`w-full rounded-lg px-3 py-2.5 text-left transition-colors cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-sky-50 border-l-3 border-sky-600 dark:bg-sky-950/50 dark:border-sky-400'
-                                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                                }`}
+                            return (
+                              <ListItemButton
+                                key={conv.id}
+                                selected={isSelected}
+                                onClick={() => {
+                                  setSelectedView(conv.id);
+                                  setMobileShowChat(true);
+                                }}
+                                sx={{
+                                  py: 1,
+                                  px: 1.75,
+                                  borderLeft: 3,
+                                  borderLeftColor: isSelected ? 'primary.main' : 'transparent',
+                                  display: 'block',
+                                }}
                               >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-1.5 min-w-0">
+                                <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                                  <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', minWidth: 0 }}>
                                     {conv.type === 'super_admin_group' ? (
-                                      <Crown className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                                      <WorkspacePremiumOutlinedIcon sx={{ fontSize: 15, color: 'warning.main', flexShrink: 0 }} />
                                     ) : conv.type === 'team_group' ? (
-                                      <Users className="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+                                      <GroupOutlinedIcon sx={{ fontSize: 15, color: 'primary.main', flexShrink: 0 }} />
                                     ) : conv.is_archived ? (
-                                      <Archive className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                      <ArchiveOutlinedIcon sx={{ fontSize: 15, color: 'text.disabled', flexShrink: 0 }} />
                                     ) : (
-                                      <User className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                      <PersonOutlineIcon sx={{ fontSize: 15, color: 'text.secondary', flexShrink: 0 }} />
                                     )}
-                                    <span className="truncate text-xs font-semibold text-slate-900 dark:text-white">
+                                    <Typography variant="caption" noWrap sx={{ fontWeight: 600 }}>
                                       {title}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    <span className="text-[10px] text-slate-400">
+                                    </Typography>
+                                  </Stack>
+                                  <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexShrink: 0 }}>
+                                    <Typography variant="caption" color="text.disabled" sx={{ fontSize: '0.68rem', fontVariantNumeric: 'tabular-nums' }}>
                                       {formatShortTime(conv.last_message_at)}
-                                    </span>
+                                    </Typography>
                                     {conv.unread_count > 0 && (
-                                      <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
-                                        {conv.unread_count}
-                                      </span>
+                                      <Chip
+                                        label={conv.unread_count}
+                                        color="error"
+                                        size="small"
+                                        sx={{ height: 18, minWidth: 18, fontSize: '0.65rem' }}
+                                      />
                                     )}
-                                  </div>
-                                </div>
-                                <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                                  </Stack>
+                                </Stack>
+                                <Typography
+                                  variant="caption"
+                                  color="text.secondary"
+                                  noWrap
+                                  sx={{ display: 'block', mt: 0.25, fontSize: '0.72rem' }}
+                                >
                                   {conv.last_message_preview ||
                                     (conv.is_archived ? conv.archived_reason || 'Arşivlendi' : 'Henüz mesaj yok')}
-                                </p>
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </div>
-                );
-              })
+                                </Typography>
+                              </ListItemButton>
+                            );
+                          })}
+                        </List>
+                      </Collapse>
+                    </Box>
+                  );
+                })}
+              </List>
             )}
-          </div>
-        </aside>
+          </Box>
+        </Paper>
 
         {/* Sağ: Sohbet Penceresi veya Kurucu Hata/Geri Bildirim Kutusu */}
-        <section className="lg:col-span-8 flex flex-col rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden max-h-[72vh]">
+        <Paper
+          sx={{
+            display: { xs: mobileShowChat ? 'flex' : 'none', lg: 'flex' },
+            flexDirection: 'column',
+            overflow: 'hidden',
+            maxHeight: '72vh',
+          }}
+        >
           {selectedView === 'reports' && isEffectiveFounder ? (
-            /* KURUCU ADMIN: HATA & GERİ BİLDİRİMLER KUTUSU */
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-                <div className="flex items-center gap-2">
-                  <Inbox className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              <Stack
+                direction="row"
+                sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, px: 2.5, py: 1.5, borderBottom: 1, borderColor: 'divider' }}
+              >
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  <IconButton
+                    size="small"
+                    onClick={() => setMobileShowChat(false)}
+                    sx={{ display: { lg: 'none' } }}
+                    aria-label="Listeye dön"
+                  >
+                    <ArrowBackIcon fontSize="small" />
+                  </IconButton>
+                  <InboxOutlinedIcon color="warning" fontSize="small" />
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
                     Hata &amp; Geri Bildirimler ({reports.length})
-                  </h3>
-                </div>
-                <div className="flex flex-wrap items-center gap-1">
+                  </Typography>
+                </Stack>
+                <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
                   {(
                     [
                       { id: 'all', label: 'Tümü' },
@@ -711,441 +813,554 @@ export function MessagesTab({ realtimeSignal = 0, onUnreadChange }: MessagesTabP
                       { id: 'user_feedback', label: 'Geri Bildirim' },
                     ] as const
                   ).map((f) => (
-                    <button
+                    <Chip
                       key={f.id}
-                      type="button"
+                      label={f.label}
+                      clickable
+                      size="small"
+                      color={reportFilter === f.id ? 'primary' : 'default'}
+                      variant={reportFilter === f.id ? 'filled' : 'outlined'}
                       onClick={() => setReportFilter(f.id)}
-                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
-                        reportFilter === f.id
-                          ? 'bg-slate-900 text-white dark:bg-sky-600'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
+                    />
                   ))}
-                </div>
-              </div>
+                </Stack>
+              </Stack>
 
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              <Box sx={{ flex: 1, overflowY: 'auto', p: 2 }}>
                 {loadingReports ? (
-                  <div className="p-8 text-center text-xs text-slate-500">Bildirimler yükleniyor...</div>
+                  <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', display: 'block', py: 5 }}>
+                    Bildirimler yükleniyor...
+                  </Typography>
                 ) : filteredReports.length === 0 ? (
-                  <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                  <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', display: 'block', py: 6 }}>
                     Bu filtrede hata veya geri bildirim kaydı bulunmuyor.
-                  </div>
+                  </Typography>
                 ) : (
-                  filteredReports.map((rep) => (
-                    <div
-                      key={rep.id}
-                      className={`rounded-xl border p-4 space-y-2.5 ${
-                        rep.is_resolved
-                          ? 'border-slate-200 bg-slate-50/70 opacity-80 dark:border-slate-800 dark:bg-slate-950/40'
-                          : 'border-slate-200 bg-white shadow-2xs dark:border-slate-700 dark:bg-slate-900'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {rep.report_type === 'system_error' ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800 dark:bg-rose-900/60 dark:text-rose-200">
-                              <AlertTriangle className="h-3 w-3" />
-                              Sistem Hatası
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-800 dark:bg-sky-900/60 dark:text-sky-200">
-                              <MessageSquare className="h-3 w-3" />
-                              Geri Bildirim
-                            </span>
+                  <Stack spacing={1.5}>
+                    {filteredReports.map((rep) => (
+                      <Paper
+                        key={rep.id}
+                        sx={{
+                          p: 2,
+                          opacity: rep.is_resolved ? 0.78 : 1,
+                          bgcolor: rep.is_resolved ? 'background.default' : 'background.paper',
+                        }}
+                      >
+                        <Stack spacing={1.25}>
+                          <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 1 }}>
+                            <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                              {rep.report_type === 'system_error' ? (
+                                <Chip
+                                  icon={<WarningAmberOutlinedIcon sx={{ fontSize: 13 }} />}
+                                  label="Sistem Hatası"
+                                  color="error"
+                                  variant="outlined"
+                                  size="small"
+                                />
+                              ) : (
+                                <Chip
+                                  icon={<ForumOutlinedIcon sx={{ fontSize: 13 }} />}
+                                  label="Geri Bildirim"
+                                  color="primary"
+                                  variant="outlined"
+                                  size="small"
+                                />
+                              )}
+                              <Chip label={rep.context_page} variant="outlined" size="small" />
+                              {rep.is_resolved && (
+                                <Chip
+                                  icon={<DoneAllIcon sx={{ fontSize: 13 }} />}
+                                  label="Çözüldü"
+                                  color="success"
+                                  variant="outlined"
+                                  size="small"
+                                />
+                              )}
+                            </Stack>
+                            <Typography variant="caption" color="text.disabled" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                              {new Date(rep.created_at).toLocaleString('tr-TR')}
+                            </Typography>
+                          </Stack>
+
+                          <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                            <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                              {rep.reporter_name || rep.reporter_email}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              ({rep.reporter_email})
+                            </Typography>
+                            {rep.reporter_role && (
+                              <Chip label={rep.reporter_role} size="small" variant="outlined" sx={{ height: 18, fontSize: '0.66rem' }} />
+                            )}
+                          </Stack>
+
+                          {rep.error_details && (
+                            <Box
+                              component="pre"
+                              sx={{
+                                m: 0,
+                                p: 1.25,
+                                maxHeight: 140,
+                                overflowY: 'auto',
+                                whiteSpace: 'pre-wrap',
+                                fontFamily: 'monospace',
+                                fontSize: '0.72rem',
+                                borderRadius: 1,
+                                border: 1,
+                                borderColor: 'error.main',
+                                bgcolor: 'background.default',
+                              }}
+                            >
+                              {rep.error_details}
+                            </Box>
                           )}
-                          <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                            {rep.context_page}
-                          </span>
-                          {rep.is_resolved && (
-                            <span className="inline-flex items-center gap-0.5 rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">
-                              <CheckCheck className="h-3 w-3" />
-                              Çözüldü
-                            </span>
+
+                          {rep.user_note && (
+                            <Typography
+                              variant="caption"
+                              sx={{
+                                p: 1.25,
+                                borderRadius: 1,
+                                bgcolor: 'background.default',
+                                whiteSpace: 'pre-wrap',
+                                display: 'block',
+                              }}
+                            >
+                              {rep.user_note}
+                            </Typography>
                           )}
-                        </div>
-                        <span className="text-[11px] text-slate-400 whitespace-nowrap">
-                          {new Date(rep.created_at).toLocaleString('tr-TR')}
-                        </span>
-                      </div>
 
-                      <div className="text-xs text-slate-700 dark:text-slate-300">
-                        <span className="font-semibold text-slate-900 dark:text-white">
-                          {rep.reporter_name || rep.reporter_email}
-                        </span>{' '}
-                        <span className="text-slate-500">({rep.reporter_email})</span>
-                        {rep.reporter_role && (
-                          <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                            {rep.reporter_role}
-                          </span>
-                        )}
-                      </div>
-
-                      {rep.error_details && (
-                        <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-lg border border-rose-200/70 bg-rose-50/60 p-2.5 font-mono text-[11px] text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
-                          {rep.error_details}
-                        </pre>
-                      )}
-
-                      {rep.user_note && (
-                        <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700 whitespace-pre-wrap dark:bg-slate-800/60 dark:text-slate-200">
-                          {rep.user_note}
-                        </p>
-                      )}
-
-                      <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleReportResolved(rep)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 cursor-pointer"
-                        >
-                          <CheckCheck className="h-3.5 w-3.5" />
-                          {rep.is_resolved ? 'Yeniden Aç' : 'Çözüldü / Okundu İşaretle'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={startingChatEmail === rep.reporter_email}
-                          onClick={() => void handleStartDirectChat(rep.reporter_email)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100 disabled:opacity-50 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300 cursor-pointer"
-                        >
-                          <MessageSquare className="h-3.5 w-3.5" />
-                          Kişiye Mesaj At
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteReport(rep)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/50 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Kalıcı Sil
-                        </button>
-                      </div>
-                    </div>
-                  ))
+                          <Divider />
+                          <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="success"
+                              startIcon={<DoneAllIcon fontSize="small" />}
+                              onClick={() => void handleToggleReportResolved(rep)}
+                            >
+                              {rep.is_resolved ? 'Yeniden Aç' : 'Çözüldü / Okundu İşaretle'}
+                            </Button>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="primary"
+                              disabled={startingChatEmail === rep.reporter_email}
+                              startIcon={<ForumOutlinedIcon fontSize="small" />}
+                              onClick={() => void handleStartDirectChat(rep.reporter_email)}
+                            >
+                              Kişiye Mesaj At
+                            </Button>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="error"
+                              startIcon={<DeleteOutlineIcon fontSize="small" />}
+                              onClick={() => setConfirmDeleteReport(rep)}
+                            >
+                              Kalıcı Sil
+                            </Button>
+                          </Stack>
+                        </Stack>
+                      </Paper>
+                    ))}
+                  </Stack>
                 )}
-              </div>
+              </Box>
             </>
           ) : selectedConversation ? (
-            /* AKTİF VEYA ARŞİVLENMİŞ SOHBET EKRANI */
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                      {getConversationTitle(selectedConversation)}
-                    </h3>
-                    {selectedConversation.is_archived && (
-                      <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                        Arşiv
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    {getConversationSubtitle(selectedConversation)}
-                  </p>
-                </div>
+              <Stack
+                direction="row"
+                sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, px: 2.5, py: 1.5, borderBottom: 1, borderColor: 'divider' }}
+              >
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
+                  <IconButton
+                    size="small"
+                    onClick={() => setMobileShowChat(false)}
+                    sx={{ display: { lg: 'none' } }}
+                    aria-label="Listeye dön"
+                  >
+                    <ArrowBackIcon fontSize="small" />
+                  </IconButton>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                      <Typography variant="subtitle2" noWrap sx={{ fontWeight: 700 }}>
+                        {getConversationTitle(selectedConversation)}
+                      </Typography>
+                      {selectedConversation.is_archived && (
+                        <Chip label="Arşiv" size="small" variant="outlined" sx={{ height: 20 }} />
+                      )}
+                    </Stack>
+                    <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+                      {getConversationSubtitle(selectedConversation)}
+                    </Typography>
+                  </Box>
+                </Stack>
 
                 {!isReadOnlyPreview && (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmClearConv(selectedConversation)}
-                      title="Sohbet geçmişini yalnızca kendi ekranınızdan temizle"
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <Eraser className="h-3.5 w-3.5" />
-                      Benden Temizle
-                    </button>
+                  <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+                    <Tooltip title="Sohbet geçmişini yalnızca kendi ekranınızdan temizle">
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="inherit"
+                        startIcon={<CleaningServicesOutlinedIcon fontSize="small" />}
+                        onClick={() => setConfirmClearConv(selectedConversation)}
+                        sx={{ borderColor: 'divider' }}
+                      >
+                        Benden Temizle
+                      </Button>
+                    </Tooltip>
                     {isEffectiveFounder && (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmPermanentDeleteConv(selectedConversation)}
-                        title="Kurucu: Sohbeti veritabanından kalıcı olarak sil"
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-[11px] font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/50 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Kalıcı Sil
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/40 dark:bg-slate-950/30">
-                {hasMore && (
-                  <div className="flex justify-center pb-2">
-                    <button
-                      type="button"
-                      disabled={loadingOlder}
-                      onClick={() => void handleLoadOlder()}
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
-                    >
-                      {loadingOlder ? 'Yükleniyor...' : 'Daha eski mesajları yükle'}
-                    </button>
-                  </div>
-                )}
-
-                {loadingMsgs ? (
-                  <div className="p-8 text-center text-xs text-slate-500">Mesajlar yükleniyor...</div>
-                ) : messages.length === 0 ? (
-                  <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400">
-                    Bu sohbette henüz mesaj yok. İlk mesajı aşağıdan gönderebilirsiniz.
-                  </div>
-                ) : (
-                  messages.map((msg) => {
-                    const isMine = msg.sender_email.toLowerCase() === myEmailLower;
-                    return (
-                      <div
-                        key={msg.id}
-                        className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
-                      >
-                        <div className="flex items-center gap-1.5 mb-0.5 px-1">
-                          <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                            {isMine ? 'Siz' : msg.sender_name}
-                          </span>
-                          <span className="text-[10px] text-slate-400">
-                            {new Date(msg.created_at).toLocaleString('tr-TR', {
-                              day: '2-digit',
-                              month: '2-digit',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
-                          {isMine && !msg.is_deleted && !isReadOnlyPreview && (
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteOwnMessage(msg.id)}
-                              title="Bu mesajı sil"
-                              aria-label="Mesajı sil"
-                              className="rounded p-0.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          )}
-                        </div>
-                        <div
-                          className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words ${
-                            msg.is_deleted
-                              ? 'border border-dashed border-slate-300 bg-slate-100/70 italic text-slate-500 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-400'
-                              : isMine
-                                ? 'bg-slate-900 text-white dark:bg-sky-600'
-                                : 'border border-slate-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
-                          }`}
+                      <Tooltip title="Kurucu: Sohbeti veritabanından kalıcı olarak sil">
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="error"
+                          startIcon={<DeleteOutlineIcon fontSize="small" />}
+                          onClick={() => setConfirmPermanentDeleteConv(selectedConversation)}
                         >
-                          {msg.is_deleted ? 'Bu mesaj silindi' : msg.content}
-                        </div>
-                      </div>
-                    );
-                  })
+                          Kalıcı Sil
+                        </Button>
+                      </Tooltip>
+                    )}
+                  </Stack>
                 )}
-                <div ref={messagesEndRef} />
-              </div>
+              </Stack>
+
+              <Box sx={{ flex: 1, overflowY: 'auto', p: 2, bgcolor: 'background.default' }}>
+                <Stack spacing={1.5}>
+                  {hasMore && (
+                    <Box sx={{ textAlign: 'center' }}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="inherit"
+                        disabled={loadingOlder}
+                        onClick={() => void handleLoadOlder()}
+                        sx={{ borderColor: 'divider', bgcolor: 'background.paper' }}
+                      >
+                        {loadingOlder ? 'Yükleniyor...' : 'Daha eski mesajları yükle'}
+                      </Button>
+                    </Box>
+                  )}
+
+                  {loadingMsgs ? (
+                    <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', py: 5 }}>
+                      Mesajlar yükleniyor...
+                    </Typography>
+                  ) : messages.length === 0 ? (
+                    <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', py: 6 }}>
+                      Bu sohbette henüz mesaj yok. İlk mesajı aşağıdan gönderebilirsiniz.
+                    </Typography>
+                  ) : (
+                    messages.map((msg) => {
+                      const isMine = msg.sender_email.toLowerCase() === myEmailLower;
+                      return (
+                        <Box
+                          key={msg.id}
+                          sx={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: isMine ? 'flex-end' : 'flex-start',
+                          }}
+                        >
+                          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', mb: 0.25, px: 0.5 }}>
+                            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, fontSize: '0.7rem' }}>
+                              {isMine ? 'Siz' : msg.sender_name}
+                            </Typography>
+                            <Typography
+                              variant="caption"
+                              color="text.disabled"
+                              sx={{ fontSize: '0.66rem', fontVariantNumeric: 'tabular-nums' }}
+                            >
+                              {new Date(msg.created_at).toLocaleString('tr-TR', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </Typography>
+                            {isMine && !msg.is_deleted && !isReadOnlyPreview && (
+                              <Tooltip title="Bu mesajı sil">
+                                <IconButton
+                                  size="small"
+                                  onClick={() => void handleDeleteOwnMessage(msg.id)}
+                                  aria-label="Mesajı sil"
+                                  sx={{ p: 0.25 }}
+                                >
+                                  <DeleteOutlineIcon sx={{ fontSize: 13 }} />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                          </Stack>
+                          <Paper
+                            sx={{
+                              maxWidth: '82%',
+                              px: 1.75,
+                              py: 1,
+                              borderRadius: 1.5,
+                              ...(msg.is_deleted
+                                ? {
+                                    borderStyle: 'dashed',
+                                    bgcolor: 'background.paper',
+                                    fontStyle: 'italic',
+                                    color: 'text.secondary',
+                                  }
+                                : isMine
+                                  ? {
+                                      bgcolor: 'primary.main',
+                                      color: 'primary.contrastText',
+                                      borderColor: 'primary.main',
+                                    }
+                                  : {
+                                      bgcolor: 'background.paper',
+                                      color: 'text.primary',
+                                    }),
+                            }}
+                          >
+                            <Typography
+                              variant="body2"
+                              sx={{
+                                fontSize: '0.82rem',
+                                lineHeight: 1.5,
+                                whiteSpace: 'pre-wrap',
+                                wordBreak: 'break-word',
+                              }}
+                            >
+                              {msg.is_deleted ? 'Bu mesaj silindi' : msg.content}
+                            </Typography>
+                          </Paper>
+                        </Box>
+                      );
+                    })
+                  )}
+                  <div ref={messagesEndRef} />
+                </Stack>
+              </Box>
 
               {selectedConversation.is_archived ? (
-                <div className="flex items-center justify-center gap-2 border-t border-slate-200 bg-slate-100 px-4 py-3 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-                  <Archive className="h-4 w-4 shrink-0" />
-                  <span>
-                    Bu sohbet arşivlenmiştir (salt okunur)
-                    {selectedConversation.archived_reason ? ` — ${selectedConversation.archived_reason}` : ''}
-                  </span>
-                </div>
+                <Box sx={{ p: 1.5, borderTop: 1, borderColor: 'divider' }}>
+                  <Alert severity="info" variant="outlined" icon={<ArchiveOutlinedIcon fontSize="small" />}>
+                    <Typography variant="caption">
+                      Bu sohbet arşivlenmiştir (salt okunur)
+                      {selectedConversation.archived_reason ? ` — ${selectedConversation.archived_reason}` : ''}
+                    </Typography>
+                  </Alert>
+                </Box>
               ) : isReadOnlyPreview ? (
-                <div className="flex items-center justify-center gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-                  <Lock className="h-3.5 w-3.5" />
-                  <span>Önizleme modunda mesaj gönderilemez.</span>
-                </div>
+                <Box sx={{ p: 1.5, borderTop: 1, borderColor: 'divider' }}>
+                  <Alert severity="info" variant="outlined" icon={<LockOutlinedIcon fontSize="small" />}>
+                    <Typography variant="caption">Önizleme modunda mesaj gönderilemez.</Typography>
+                  </Alert>
+                </Box>
               ) : (
-                <form
+                <Box
+                  component="form"
                   onSubmit={handleSendMessage}
-                  className="border-t border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900"
+                  sx={{ p: 1.5, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper' }}
                 >
-                  <div className="flex items-end gap-2">
-                    <div className="flex-1">
-                      <textarea
-                        rows={2}
-                        maxLength={1000}
-                        value={draftText}
-                        onChange={(e) => setDraftText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault();
-                            void handleSendMessage(e);
-                          }
-                        }}
-                        placeholder="Düz metin mesajınızı yazın (maks. 1000 karakter)..."
-                        className="w-full resize-none rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                      />
-                      <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
-                        <span>Enter: Gönder • Shift+Enter: Yeni satır</span>
-                        <span>{draftText.length}/1000</span>
-                      </div>
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={sending || !draftText.trim()}
-                      className="mb-5 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer"
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      Gönder
-                    </button>
-                  </div>
-                </form>
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end' }}>
+                    <TextField
+                      fullWidth
+                      multiline
+                      maxRows={4}
+                      value={draftText}
+                      onChange={(e) => setDraftText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          void handleSendMessage(e);
+                        }
+                      }}
+                      placeholder="Düz metin mesajınızı yazın (Enter: Gönder, Shift+Enter: Yeni satır)..."
+                      slotProps={{
+                        htmlInput: { maxLength: 1000 },
+                      }}
+                    />
+                    <Tooltip title="Gönder">
+                      <span>
+                        <IconButton
+                          type="submit"
+                          color="primary"
+                          disabled={sending || !draftText.trim()}
+                          aria-label="Gönder"
+                          sx={{
+                            border: 1,
+                            borderColor: 'primary.main',
+                            borderRadius: 1,
+                            height: 40,
+                            width: 40,
+                          }}
+                        >
+                          <SendIcon fontSize="small" />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                  </Stack>
+                  <Stack direction="row" sx={{ justifyContent: 'space-between', mt: 0.5, px: 0.25 }}>
+                    <Typography variant="caption" color="text.disabled" sx={{ fontSize: '0.68rem' }}>
+                      Enter: Gönder • Shift+Enter: Yeni satır
+                    </Typography>
+                    <Typography variant="caption" color="text.disabled" sx={{ fontSize: '0.68rem', fontVariantNumeric: 'tabular-nums' }}>
+                      {draftText.length}/1000
+                    </Typography>
+                  </Stack>
+                </Box>
               )}
             </>
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-10 text-center text-xs text-slate-500 dark:text-slate-400">
-              <MessageSquare className="h-8 w-8 text-slate-300 dark:text-slate-700 mb-2" />
-              <p>Görüntülemek için soldan bir sohbet seçin veya yeni mesaj başlatın.</p>
-            </div>
+            <Stack
+              spacing={1}
+              sx={{ alignItems: 'center', justifyContent: 'center', flex: 1, p: 5, textAlign: 'center' }}
+            >
+              <ForumOutlinedIcon sx={{ fontSize: 36, color: 'text.disabled' }} />
+              <Typography variant="caption" color="text.secondary">
+                Görüntülemek için soldan bir sohbet seçin veya yeni mesaj başlatın.
+              </Typography>
+            </Stack>
           )}
-        </section>
-      </div>
+        </Paper>
+      </Box>
 
       {/* "+ Yeni Mesaj" Yetkili Alıcı Seçici Modalı */}
-      {newChatOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]"
-          onClick={() => setNewChatOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 overflow-hidden flex flex-col max-h-[80vh]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <MessageSquarePlus className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Yeni Birebir Mesaj</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setNewChatOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <Dialog open={newChatOpen} onClose={() => setNewChatOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <MapsUgcOutlinedIcon color="primary" fontSize="small" />
+            <span>Yeni Birebir Mesaj</span>
+          </Stack>
+          <IconButton size="small" onClick={() => setNewChatOpen(false)} aria-label="Kapat">
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
 
-            <div className="border-b border-slate-200 p-3.5 dark:border-slate-800">
-              <div className="relative">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                <input
-                  type="text"
-                  autoFocus
-                  value={contactSearch}
-                  onChange={(e) => setContactSearch(e.target.value)}
-                  placeholder="Ad-soyad, e-posta, rol veya takım ara..."
-                  className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                />
-              </div>
-            </div>
+        <DialogContent sx={{ p: 0 }}>
+          <Box sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }}>
+            <TextField
+              autoFocus
+              fullWidth
+              value={contactSearch}
+              onChange={(e) => setContactSearch(e.target.value)}
+              placeholder="Ad-soyad, e-posta, rol veya takım ara..."
+              slotProps={{
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon fontSize="small" color="action" />
+                    </InputAdornment>
+                  ),
+                },
+              }}
+            />
+          </Box>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-4">
-              {loadingContacts ? (
-                <div className="p-6 text-center text-xs text-slate-500">Yetkili alıcılar yükleniyor...</div>
-              ) : groupedContacts.admins.length === 0 &&
-                groupedContacts.captains.length === 0 &&
-                groupedContacts.members.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500">
-                  Mesajlaşabileceğiniz uygun kişi bulunamadı.
-                </div>
-              ) : (
-                <>
-                  {groupedContacts.admins.length > 0 && (
-                    <div className="space-y-1">
-                      <div className="px-2 text-[11px] font-bold uppercase text-slate-400">Yönetim</div>
+          <Box sx={{ maxHeight: 380, overflowY: 'auto', p: 1.5 }}>
+            {loadingContacts ? (
+              <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', display: 'block', py: 4 }}>
+                Yetkili alıcılar yükleniyor...
+              </Typography>
+            ) : groupedContacts.admins.length === 0 &&
+              groupedContacts.captains.length === 0 &&
+              groupedContacts.members.length === 0 ? (
+              <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', display: 'block', py: 4 }}>
+                Mesajlaşabileceğiniz uygun kişi bulunamadı.
+              </Typography>
+            ) : (
+              <Stack spacing={2}>
+                {groupedContacts.admins.length > 0 && (
+                  <Box>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ fontWeight: 700, px: 1, textTransform: 'uppercase' }}
+                    >
+                      Yönetim
+                    </Typography>
+                    <List dense disablePadding>
                       {groupedContacts.admins.map((c) => (
-                        <button
+                        <ListItemButton
                           key={`admin-${c.email}`}
-                          type="button"
                           disabled={startingChatEmail === c.email}
                           onClick={() => void handleStartDirectChat(c.email, null)}
-                          className="w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer"
+                          sx={{ borderRadius: 1 }}
                         >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <Shield className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                              <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                                {c.full_name}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-slate-500 truncate">
-                              {c.role_label} • {c.email}
-                            </div>
-                          </div>
-                          <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 shrink-0">
-                            Mesaj At
-                          </span>
-                        </button>
+                          <ListItemIcon sx={{ minWidth: 32 }}>
+                            <ShieldOutlinedIcon fontSize="small" color="primary" />
+                          </ListItemIcon>
+                          <ListItemText
+                            primary={<Typography variant="body2" sx={{ fontWeight: 600 }}>{c.full_name}</Typography>}
+                            secondary={`${c.role_label} • ${c.email}`}
+                          />
+                          <Chip label="Mesaj At" size="small" color="primary" variant="outlined" />
+                        </ListItemButton>
                       ))}
-                    </div>
-                  )}
+                    </List>
+                  </Box>
+                )}
 
-                  {groupedContacts.captains.length > 0 && (
-                    <div className="space-y-1">
-                      <div className="px-2 text-[11px] font-bold uppercase text-slate-400">Takım Kaptanları</div>
+                {groupedContacts.captains.length > 0 && (
+                  <Box>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ fontWeight: 700, px: 1, textTransform: 'uppercase' }}
+                    >
+                      Takım Kaptanları
+                    </Typography>
+                    <List dense disablePadding>
                       {groupedContacts.captains.map((c) => (
-                        <button
+                        <ListItemButton
                           key={`cap-${c.email}-${c.team_id ?? ''}`}
-                          type="button"
                           disabled={startingChatEmail === c.email}
                           onClick={() => void handleStartDirectChat(c.email, c.team_id)}
-                          className="w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer"
+                          sx={{ borderRadius: 1 }}
                         >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                              {c.full_name}
-                            </div>
-                            <div className="text-[11px] text-slate-500 truncate">
-                              {c.team_name ? `${c.team_name} • ` : ''}
-                              {c.email}
-                            </div>
-                          </div>
-                          <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 shrink-0">
-                            Mesaj At
-                          </span>
-                        </button>
+                          <ListItemText
+                            primary={<Typography variant="body2" sx={{ fontWeight: 600 }}>{c.full_name}</Typography>}
+                            secondary={`${c.team_name ? `${c.team_name} • ` : ''}${c.email}`}
+                          />
+                          <Chip label="Mesaj At" size="small" color="primary" variant="outlined" />
+                        </ListItemButton>
                       ))}
-                    </div>
-                  )}
+                    </List>
+                  </Box>
+                )}
 
-                  {groupedContacts.members.length > 0 && (
-                    <div className="space-y-1">
-                      <div className="px-2 text-[11px] font-bold uppercase text-slate-400">Takım Üyeleri</div>
+                {groupedContacts.members.length > 0 && (
+                  <Box>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ fontWeight: 700, px: 1, textTransform: 'uppercase' }}
+                    >
+                      Takım Üyeleri
+                    </Typography>
+                    <List dense disablePadding>
                       {groupedContacts.members.map((c) => (
-                        <button
+                        <ListItemButton
                           key={`mem-${c.email}-${c.team_id ?? ''}`}
-                          type="button"
                           disabled={startingChatEmail === c.email}
                           onClick={() => void handleStartDirectChat(c.email, c.team_id)}
-                          className="w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer"
+                          sx={{ borderRadius: 1 }}
                         >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                              {c.full_name}
-                            </div>
-                            <div className="text-[11px] text-slate-500 truncate">
-                              {c.team_name ? `${c.team_name} • ` : ''}
-                              {c.role_label} • {c.email}
-                            </div>
-                          </div>
-                          <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 shrink-0">
-                            Mesaj At
-                          </span>
-                        </button>
+                          <ListItemText
+                            primary={<Typography variant="body2" sx={{ fontWeight: 600 }}>{c.full_name}</Typography>}
+                            secondary={`${c.team_name ? `${c.team_name} • ` : ''}${c.role_label} • ${c.email}`}
+                          />
+                          <Chip label="Mesaj At" size="small" color="primary" variant="outlined" />
+                        </ListItemButton>
                       ))}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+                    </List>
+                  </Box>
+                )}
+              </Stack>
+            )}
+          </Box>
+        </DialogContent>
+      </Dialog>
 
-      {/* Benden Temizle Onay Modalı */}
       {confirmClearConv && (
         <ConfirmDeleteModal
           title="Sohbeti Benden Temizle"
@@ -1156,7 +1371,6 @@ export function MessagesTab({ realtimeSignal = 0, onUnreadChange }: MessagesTabP
         />
       )}
 
-      {/* Kurucu Kalıcı Sohbet Silme Onay Modalı (Çift Adımlı) */}
       {confirmPermanentDeleteConv && isEffectiveFounder && (
         <ConfirmDeleteModal
           title="Sohbeti Kalıcı Olarak Sil"
@@ -1168,7 +1382,6 @@ export function MessagesTab({ realtimeSignal = 0, onUnreadChange }: MessagesTabP
         />
       )}
 
-      {/* Kurucu Hata/Geri Bildirim Kalıcı Silme Onay Modalı (Çift Adımlı) */}
       {confirmDeleteReport && isEffectiveFounder && (
         <ConfirmDeleteModal
           title="Bildirim Kaydını Kalıcı Sil"
@@ -1179,6 +1392,6 @@ export function MessagesTab({ realtimeSignal = 0, onUnreadChange }: MessagesTabP
           onConfirm={() => handleDeleteReport(confirmDeleteReport)}
         />
       )}
-    </div>
+    </Stack>
   );
 }

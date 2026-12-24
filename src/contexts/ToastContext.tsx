@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
-import { CheckCircle2, AlertCircle, AlertTriangle, Info, Send, X } from 'lucide-react';
+import { Alert, Button, Snackbar, Stack } from '@mui/material';
+import SendIcon from '@mui/icons-material/Send';
 import { useAuth } from './AuthContext';
 import { ReportErrorToFounderModal } from '../components/ReportErrorToFounderModal';
 
@@ -45,58 +46,44 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-md w-[calc(100vw-2rem)] pointer-events-none">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            role="status"
-            className={`pointer-events-auto flex items-start gap-2.5 rounded-lg border px-4 py-3 text-sm shadow-lg transition-all ${
-              t.variant === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-100'
-                : t.variant === 'error'
-                  ? 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/90 dark:text-rose-100'
-                  : t.variant === 'warning'
-                    ? 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-700 dark:bg-amber-950/95 dark:text-amber-100'
-                    : 'border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100'
-            }`}
-          >
-            {t.variant === 'success' && (
-              <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
-            )}
-            {t.variant === 'error' && (
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
-            )}
-            {t.variant === 'warning' && (
-              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-            )}
-            {t.variant === 'info' && (
-              <Info className="h-4 w-4 shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
-            )}
-            <div className="flex-1 min-w-0 space-y-1.5">
-              <span className="block leading-snug">{t.message}</span>
-              {t.variant === 'error' && canReportErrors && (
-                <button
-                  type="button"
-                  disabled={t.reported}
-                  onClick={() => setReportingToast(t)}
-                  className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-500 disabled:opacity-60 cursor-pointer"
-                >
-                  <Send className="h-3 w-3" />
-                  {t.reported ? 'Kurucu Admine İletildi ✓' : 'Hatayı Kurucu Admine İlet'}
-                </button>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => dismiss(t.id)}
-              className="opacity-60 hover:opacity-100 cursor-pointer"
-              aria-label="Kapat"
+      <Snackbar
+        open={toasts.length > 0}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        sx={{ maxWidth: 440, width: { xs: 'calc(100vw - 32px)', sm: 'auto' } }}
+      >
+        <Stack spacing={1} sx={{ width: '100%' }}>
+          {toasts.map((t) => (
+            <Alert
+              key={t.id}
+              severity={t.variant}
+              variant="filled"
+              onClose={() => dismiss(t.id)}
+              sx={{
+                width: '100%',
+                alignItems: 'flex-start',
+                boxShadow: 2,
+              }}
             >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        ))}
-      </div>
+              <Stack spacing={1}>
+                <span>{t.message}</span>
+                {t.variant === 'error' && canReportErrors && (
+                  <Button
+                    size="small"
+                    variant="contained"
+                    color="warning"
+                    disabled={t.reported}
+                    startIcon={<SendIcon fontSize="small" />}
+                    onClick={() => setReportingToast(t)}
+                    sx={{ alignSelf: 'flex-start', fontSize: '0.72rem', py: 0.4 }}
+                  >
+                    {t.reported ? 'Kurucu Admine İletildi ✓' : 'Hatayı Kurucu Admine İlet'}
+                  </Button>
+                )}
+              </Stack>
+            </Alert>
+          ))}
+        </Stack>
+      </Snackbar>
 
       {reportingToast && (
         <ReportErrorToFounderModal
